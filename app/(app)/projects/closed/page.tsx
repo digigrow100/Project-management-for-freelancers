@@ -1,15 +1,12 @@
 import { getCurrentProfile } from "@/lib/auth";
-import { getProjectProgressMap, getProjectsForProfile } from "@/lib/store";
+import { getProjectsForProfile } from "@/lib/store";
 import { ProjectTypeTabs } from "@/components/ProjectTypeTabs";
 
 export const dynamic = "force-dynamic";
 
 export default async function ClosedProjectsPage() {
   const profile = await getCurrentProfile();
-  const [projects, progress] = await Promise.all([
-    profile ? getProjectsForProfile(profile) : Promise.resolve([]),
-    getProjectProgressMap(),
-  ]);
+  const projects = profile ? await getProjectsForProfile(profile) : [];
   const closed = projects.filter((p) => p.archived);
 
   return (
@@ -22,7 +19,7 @@ export default async function ClosedProjectsPage() {
         </p>
       </div>
 
-      <ProjectTypeTabs projects={closed} progress={progress} />
+      <ProjectTypeTabs projects={closed} />
     </div>
   );
 }

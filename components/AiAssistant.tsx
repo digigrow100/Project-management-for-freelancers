@@ -8,7 +8,7 @@ import { cn, formatMoney } from "@/lib/utils";
 
 interface ProposalPreview {
   pendingActionId: string;
-  actionType: "create_tasks" | "create_invoice" | "create_project" | "create_seo_report";
+  actionType: "create_invoice" | "create_project" | "create_seo_report";
   summary: string;
   preview: unknown;
 }
@@ -184,7 +184,7 @@ export function AiAssistant({
               {messages.length === 0 && (
                 <div className="flex flex-col gap-2">
                   <p className="rounded-lg border border-dashed border-base-700 p-4 text-center text-xs text-neutral-500">
-                    Ask about tasks, clients, SEO, or invoices — or ask me to draft tasks, an invoice, a project, or a
+                    Ask about clients, SEO, or invoices — or ask me to draft an invoice, a project, or a
                     report.
                   </p>
                   {EXAMPLE_PROMPTS.map((prompt) => (
@@ -309,25 +309,6 @@ function ProposalCard({
 }
 
 function ProposalPreviewContent({ proposal }: { proposal: ProposalPreview }) {
-  if (proposal.actionType === "create_tasks") {
-    const p = proposal.preview as { assignee?: string | null; tasks: { title: string; scheduledFor: string }[] };
-    const tasks = p?.tasks ?? [];
-    return (
-      <div className="text-xs text-neutral-400">
-        {p?.assignee && <p className="mb-1 text-neutral-300">Assigned to {p.assignee}</p>}
-        <ul className="flex flex-col gap-1">
-          {tasks.slice(0, 12).map((t, i) => (
-            <li key={i} className="flex justify-between gap-2">
-              <span className="truncate">{t.title}</span>
-              <span className="shrink-0 text-neutral-500">{t.scheduledFor}</span>
-            </li>
-          ))}
-          {tasks.length > 12 && <li className="text-neutral-500">…and {tasks.length - 12} more</li>}
-        </ul>
-      </div>
-    );
-  }
-
   if (proposal.actionType === "create_invoice") {
     const p = proposal.preview as {
       client: string;
@@ -368,14 +349,10 @@ function ProposalPreviewContent({ proposal }: { proposal: ProposalPreview }) {
   const p = proposal.preview as {
     project: string;
     period: string;
-    completedTaskTitles?: string[];
     metrics?: Record<string, number>;
   };
   return (
     <div className="text-xs text-neutral-400">
-      <p>
-        {p.completedTaskTitles?.length ?? 0} completed task(s) this period.
-      </p>
       {p.metrics && (
         <p className="mt-1 text-neutral-500">
           Keywords improved {p.metrics.keywordsImproved ?? 0}, backlinks live {p.metrics.backlinksLive ?? 0}, content

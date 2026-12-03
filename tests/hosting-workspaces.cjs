@@ -76,7 +76,7 @@ function render(currentPath, currentProfile = profile) {
     assert.match(html, /href="\/hosting\/registrar"/);
     if(route==='/hosting/registrar')assert.match(html,/href="\/hosting\/registrar"[^>]*aria-current="page"/);
     assert.match(html, /href="\/hosting\/servers"/);
-    for (const teamHref of ['/projects', '/today', '/admin/my-tasks', '/team', '/finance']) {
+    for (const teamHref of ['/projects', '/team', '/finance']) {
       assert.ok(!html.includes(`href="${teamHref}"`), `${route} leaked ${teamHref}`);
     }
     assert.ok(!html.includes('TEAM_FLOATING_TOOLS'));

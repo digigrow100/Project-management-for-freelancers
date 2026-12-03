@@ -29,25 +29,6 @@ export const AI_TOOL_SCHEMAS: OpenAI.Responses.Tool[] = [
   },
   {
     type: "function",
-    name: "get_team_report",
-    description:
-      "Completed-task counts per team member, for today or this week, with the projects they worked on. Use for questions like \"what did Ahmed complete today\" or \"show this week's completed tasks\" — pass memberName directly (fuzzy-matched), no need to resolve_entity first for this one tool.",
-    strict: true,
-    parameters: {
-      type: "object",
-      properties: {
-        period: { type: "string", enum: ["today", "this_week"] },
-        memberName: {
-          type: ["string", "null"],
-          description: "Filter to one team member by (partial) name. Null for the whole team.",
-        },
-      },
-      required: ["period", "memberName"],
-      additionalProperties: false,
-    },
-  },
-  {
-    type: "function",
     name: "get_client_summary",
     description:
       "A client's billing balance (invoiced/paid/outstanding), active projects, and active services. Admin only. Requires clientId — if the user named the client (e.g. \"FSR Recovery\") and you don't have its id yet, call resolve_entity first.",
@@ -65,7 +46,7 @@ export const AI_TOOL_SCHEMAS: OpenAI.Responses.Tool[] = [
     type: "function",
     name: "get_project_status",
     description:
-      "A project's task progress (done/total) and its open tasks with priority and due date. Requires projectId — use the current page context if the user is already viewing a project, otherwise call resolve_entity first if they named one (e.g. \"FSR Recovery SEO\").",
+      "A project overview including its type, active/archive state and description. Requires projectId — use the current page context if the user is already viewing a project, otherwise call resolve_entity first if they named one (e.g. \"FSR Recovery SEO\").",
     strict: true,
     parameters: {
       type: "object",
@@ -80,7 +61,7 @@ export const AI_TOOL_SCHEMAS: OpenAI.Responses.Tool[] = [
     type: "function",
     name: "get_seo_report",
     description:
-      "SEO activity for one SEO project over a period: keyword rank movement, completed tasks, backlinks created/live, content published, technical fixes.",
+      "SEO metrics for one SEO project over a period: keyword rank movement, backlinks created/live, content published, technical fixes.",
     strict: true,
     parameters: {
       type: "object",
@@ -120,25 +101,9 @@ export const AI_TOOL_SCHEMAS: OpenAI.Responses.Tool[] = [
   },
   {
     type: "function",
-    name: "get_pending_tasks",
-    description:
-      "Open (not-done) tasks — the caller's own ('mine'), one project's, or every visible project's ('all'). Prefer get_project_status instead when you also want task progress counts (done/total) for a single project, not just the open list.",
-    strict: true,
-    parameters: {
-      type: "object",
-      properties: {
-        scope: { type: "string", enum: ["mine", "project", "all"] },
-        projectId: { type: ["string", "null"], description: "Required when scope is 'project'; otherwise null." },
-      },
-      required: ["scope", "projectId"],
-      additionalProperties: false,
-    },
-  },
-  {
-    type: "function",
     name: "get_dashboard_activity",
     description:
-      "What happened on a given day across every visible project: completed tasks, keyword rank moves, backlinks created, content published, technical fixes.",
+      "What happened on a given day across every visible project: keyword rank moves, backlinks created, content published, technical fixes.",
     strict: true,
     parameters: {
       type: "object",
@@ -154,39 +119,6 @@ export const AI_TOOL_SCHEMAS: OpenAI.Responses.Tool[] = [
   // returns a preview. None of them create/edit/delete anything by
   // themselves; the chat UI shows a Confirm/Reject card and only Confirm
   // executes the real, existing Server Action (app/api/ai/confirm).
-  {
-    type: "function",
-    name: "propose_task_schedule",
-    description:
-      "Propose a batch of new tasks for a project, evenly spread across a number of days starting from a date, optionally assigned to one team member. Does NOT create the tasks — returns a preview for the user to confirm. " +
-      "Requires projectId (use page context, or resolve_entity if the user named the project) and at least one task title — if the user hasn't said what tasks they want, ask them instead of guessing generic titles. " +
-      "Example: \"create a keyword research task in this project\" while the user is on a project page -> propose_task_schedule({projectId: <from page context>, tasks:[{title:'Keyword research'}], days:1, startDate:null, assigneeId:null}).",
-    strict: true,
-    parameters: {
-      type: "object",
-      properties: {
-        projectId: { type: "string", description: "From page context, resolve_entity, or an earlier tool result in this conversation." },
-        tasks: {
-          type: "array",
-          description: "The task titles to schedule, in the order given.",
-          items: {
-            type: "object",
-            properties: { title: { type: "string" } },
-            required: ["title"],
-            additionalProperties: false,
-          },
-        },
-        days: { type: "integer", description: "Number of calendar days to spread the tasks across." },
-        startDate: { type: ["string", "null"], description: "YYYY-MM-DD. Null for today." },
-        assigneeId: {
-          type: ["string", "null"],
-          description: "Team member id to assign all these tasks to, from resolve_entity with entityType 'team_member'. Null to leave unassigned.",
-        },
-      },
-      required: ["projectId", "tasks", "days", "startDate", "assigneeId"],
-      additionalProperties: false,
-    },
-  },
   {
     type: "function",
     name: "propose_invoice",

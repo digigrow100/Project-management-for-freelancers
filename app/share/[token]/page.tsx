@@ -1,6 +1,5 @@
-import { getBusinessProfile, getProjectByShareToken, getTasksByProject } from "@/lib/store";
+import { getBusinessProfile, getProjectByShareToken } from "@/lib/store";
 import { PROJECT_THEME } from "@/lib/projectTheme";
-import { ClientShareBoard } from "@/components/ClientShareBoard";
 
 export const dynamic = "force-dynamic";
 
@@ -19,17 +18,7 @@ export default async function ShareTokenPage({ params: routeParams }: { params: 
     );
   }
 
-  const [tasks, businessProfile] = await Promise.all([
-    getTasksByProject(project.id),
-    getBusinessProfile(),
-  ]);
-
-  const sharedTasks = tasks.map(({ id, stageId, title, status, priority, notes, checklist, files }) => ({
-    id, stageId, title, status, priority, notes, checklist,
-    files: files.map((file) => file.url.startsWith("/api/attachments/")
-      ? { ...file, url: `${file.url}?share=${encodeURIComponent(params.token)}` }
-      : file),
-  }));
+  const businessProfile = await getBusinessProfile();
   const theme = PROJECT_THEME[project.type];
   const Icon = theme.icon;
 
@@ -43,14 +32,14 @@ export default async function ShareTokenPage({ params: routeParams }: { params: 
           <div>
             <h1 className="text-xl font-semibold text-neutral-50">{project.name}</h1>
             <p className="text-sm text-neutral-500">
-              {businessProfile.companyName ? `Shared by ${businessProfile.companyName}` : "Project task board"}
+              {businessProfile.companyName ? `Shared by ${businessProfile.companyName}` : "Shared project"}
             </p>
           </div>
         </div>
 
         {project.description && <p className="mb-6 text-sm text-neutral-400">{project.description}</p>}
 
-        <ClientShareBoard stages={project.stages} tasks={sharedTasks} shareToken={params.token} />
+        <p className="rounded-xl border border-base-700/60 bg-base-900/50 p-5 text-sm text-neutral-400">This shared link now shows the project overview only.</p>
       </div>
     </div>
   );

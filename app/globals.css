@@ -45,8 +45,8 @@ body {
   background-color: #162e25;
 }
 
-/* RichTextEditor (Tiptap) content styling — used for both global notes and
-   per-task notes so "docs-like" writing (headings, lists, tables) reads well
+/* RichTextEditor (Tiptap) content styling — used for shared notes so
+   "docs-like" writing (headings, lists, tables) reads well
    in this dark theme without pulling in a full typography plugin. */
 .rte-content {
   outline: none;

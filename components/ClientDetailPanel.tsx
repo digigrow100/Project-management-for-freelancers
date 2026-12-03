@@ -15,7 +15,6 @@ import { cn } from "@/lib/utils";
 export function ClientDetailPanel({
   client,
   projects,
-  progress,
   canViewFinance,
   balance,
   invoices,
@@ -25,7 +24,6 @@ export function ClientDetailPanel({
 }: {
   client: Client;
   projects: Project[];
-  progress: Record<string, { done: number; total: number; openCount: number }>;
   canViewFinance: boolean;
   balance: ClientBalance | null;
   invoices: Invoice[];
@@ -103,7 +101,6 @@ export function ClientDetailPanel({
               <ProjectCardClient
                 key={project.id}
                 project={project}
-                progress={progress[project.id] ?? { done: 0, total: 0, openCount: 0 }}
               />
             ))}
           </div>

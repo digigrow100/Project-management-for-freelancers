@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { getSupabase } from "./supabaseClient";
-import type { TaskFile } from "./types";
 
 const MAX_LOGO_BYTES = 5 * 1024 * 1024; // 5MB
-const MAX_TASK_FILE_BYTES = 20 * 1024 * 1024; // 20MB
+const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024; // 20MB
 
 /**
  * Uploads a file to the given public Supabase Storage bucket and returns its
@@ -44,26 +43,19 @@ export async function uploadLogo(file: File | null, pathPrefix: string): Promise
   return uploadToBucket(file, "logos", pathPrefix, MAX_LOGO_BYTES);
 }
 
-/** Uploads any kind of file attached to a task to the "task-files" bucket. */
-export async function uploadTaskFile(file: File | null, taskId: string): Promise<TaskFile | null> {
-  const url = await uploadToBucket(file, "task-files", `tasks/${taskId}`, MAX_TASK_FILE_BYTES);
-  if (!url || !file) return null;
-  return { url, name: file.name, type: file.type || "application/octet-stream", size: file.size };
-}
-
 /** Uploads any kind of file attached to a project as a whole to the "project-attachments" bucket. */
 export async function uploadProjectAttachment(
   file: File | null,
   projectId: string,
 ): Promise<{ url: string; name: string; type: string; size: number } | null> {
-  const url = await uploadToBucket(file, "project-attachments", `projects/${projectId}`, MAX_TASK_FILE_BYTES);
+  const url = await uploadToBucket(file, "project-attachments", `projects/${projectId}`, MAX_ATTACHMENT_BYTES);
   if (!url || !file) return null;
   return { url, name: file.name, type: file.type || "application/octet-stream", size: file.size };
 }
 
 /** Uploads a screenshot/file attached to a backlink asset to the "backlink-files" bucket. */
-export async function uploadBacklinkFile(file: File | null, entryId: string): Promise<TaskFile | null> {
-  const url = await uploadToBucket(file, "backlink-files", `backlinks/${entryId}`, MAX_TASK_FILE_BYTES);
+export async function uploadBacklinkFile(file: File | null, entryId: string): Promise<{ url: string; name: string; type: string; size: number } | null> {
+  const url = await uploadToBucket(file, "backlink-files", `backlinks/${entryId}`, MAX_ATTACHMENT_BYTES);
   if (!url || !file) return null;
   return { url, name: file.name, type: file.type || "application/octet-stream", size: file.size };
 }

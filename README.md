@@ -1,7 +1,7 @@
 # Freelance HQ — Project Management
 
-A dark, green-accented Next.js app for tracking SEO, web development and digital
-marketing client projects: what to do today, what's open, and what's done.
+A dark, green-accented Next.js app for managing SEO, web development, clients,
+finance and agency operations.
 
 ## Stack
 
@@ -29,21 +29,12 @@ back to showing the company/client name as text instead. Uploads go through a
 Server Action straight into Supabase Storage (the `logos` bucket), so no
 client-side Supabase key is ever needed.
 
-## Task files & client sharing
+## Project sharing
 
-Any task can carry file attachments of any kind — add them from the task
-detail modal, right when creating a task, or (on the client-facing link
-below) directly from the client. Files are stored in a public `task-files`
-Supabase Storage bucket and can be downloaded or removed any time. Every task
-is fully editable — title, notes, checklist, status, priority, stage, dates,
-and files — across SEO, Web Development, and every other project type.
-
-Every project has a **Client Link** control (in the project's Client Details
-tab): generate a unique, unguessable URL (`/share/<token>`) and send it to
-your client. From that link — no account needed — they can see the project's
-task board, add new tasks, and attach files, but can't edit, delete, or mark
-anything as done; that stays under your control. Regenerate the link any time
-to invalidate the old one, or disable sharing entirely.
+Projects can have a public, view-only client link (`/share/<token>`) showing
+project information and the client details selected for sharing. Regenerate the
+link to invalidate the old one, or disable sharing. Project and backlink
+attachments remain available in their respective sections.
 
 ## Logging in
 
@@ -59,7 +50,7 @@ page — you create your own account directly in Supabase:
 
 Session checking happens in `middleware.ts` using the anon key — that key
 only ever performs `.auth.*` calls (sign in, sign out, check session). It
-has no access to your projects/tasks/etc. even if used directly, since
+has no access to your application records even if used directly, since
 every table has Row Level Security enabled with no policies; all real data
 access still goes through the service-role client described above. The
 anon key is kept server-only (no `NEXT_PUBLIC_` prefix) since this app
@@ -141,8 +132,7 @@ shown grouped by currency if you bill clients in more than one.
 **Archive** (any project page) hides a project from the active project lists
 without touching any of its data — reversible any time from the same button.
 
-**Delete** (admin only, same page) is permanent: the project, its tasks, and
-its pricing plan are gone for good, and it can't be undone. You get one
+**Delete** (admin only, same page) is permanent: the project and its pricing plan are gone for good, and it can't be undone. You get one
 choice at delete time — keep the project's payment history or not. Keeping
 it detaches those payment records from the (now-deleted) project so they no
 longer show up on a project page, but the amounts still count toward the
@@ -163,8 +153,7 @@ Finance page's totals, since that money was genuinely received.
 
 1. In the Supabase dashboard, open **SQL Editor** in the left sidebar.
 2. Click **New query**, paste in the contents of [`supabase/schema.sql`](./supabase/schema.sql),
-   and click **Run**. This creates the `projects`, `stages`, `tasks`, and
-   `business_profile` tables (enabling Row Level Security on all of them) and a
+   and click **Run**. This creates the `projects` and `business_profile` tables (enabling Row Level Security on all of them) and a
    public `logos` storage bucket for client/company logo uploads.
 3. (Optional) Run [`supabase/seed.sql`](./supabase/seed.sql) the same way if you
    want to start with the two example projects instead of an empty dashboard.
@@ -173,21 +162,7 @@ Finance page's totals, since that money was genuinely received.
 > [`supabase/migrations/002_logos_and_business_profile.sql`](./supabase/migrations/002_logos_and_business_profile.sql)
 > once — it only adds the new table and storage bucket, nothing destructive.
 >
-> Already ran it before task checklists / date-based scheduling existed? Also run
-> [`supabase/migrations/003_task_checklist_and_schedule_date.sql`](./supabase/migrations/003_task_checklist_and_schedule_date.sql) —
-> it adds a `checklist` column and converts `scheduled_for` from a `'today'`-only
-> flag into a real date.
->
-> Already ran it before task images / client sharing existed? Also run
-> [`supabase/migrations/004_task_images_and_client_sharing.sql`](./supabase/migrations/004_task_images_and_client_sharing.sql) —
-> it adds an `images` column to tasks, a `share_token` column to projects, and
-> the `task-images` storage bucket.
->
-> Already ran it before task attachments supported any file type (not just
-> images)? Also run
-> [`supabase/migrations/005_task_files.sql`](./supabase/migrations/005_task_files.sql) —
-> it renames the `images` column to `files` and adds a `task-files` storage
-> bucket for the new uploads.
+> Task-board migrations 003–005 are legacy only. The current app no longer uses their tables or task-file buckets; a forward cleanup migration removes these from an existing database.
 >
 > Already ran it before team accounts / the Admin panel existed? Also run
 > [`supabase/migrations/006_teams_and_roles.sql`](./supabase/migrations/006_teams_and_roles.sql) —
@@ -486,7 +461,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000 — the dashboard, projects, and task boards are now
+Open http://localhost:3000 — the dashboard and project workflows are now
 reading and writing to your Supabase database.
 
 ## Getting started (without Supabase configured)

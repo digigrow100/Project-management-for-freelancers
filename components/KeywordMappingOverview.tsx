@@ -1,23 +1,19 @@
 "use client";
 
-import { useMemo, useTransition } from "react";
+import { useMemo } from "react";
 import { AlertTriangle, FilePlus2, Link2, Layers3, Target, Unlink, CheckCircle2 } from "lucide-react";
 import type { Keyword, KeywordGroup, KeywordPage } from "@/lib/types";
-import { createKeywordSeoTaskAction } from "@/lib/actions";
 import { cn } from "@/lib/utils";
 
 export function KeywordMappingOverview({
-  projectId,
   keywords,
   groups,
   pagesByGroup,
 }: {
-  projectId: string;
   keywords: Keyword[];
   groups: KeywordGroup[];
   pagesByGroup: Record<string, KeywordPage[]>;
 }) {
-  const [isPending, startTransition] = useTransition();
   const allPages = useMemo(() => Object.values(pagesByGroup).flat(), [pagesByGroup]);
 
   const mapped = keywords.filter((keyword) => keyword.primaryPageId || keyword.pageIds.length > 0);
@@ -110,7 +106,7 @@ export function KeywordMappingOverview({
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h3 className="text-xs font-semibold text-amber-300">New Pages Required ({newPages.length})</h3>
-                  <p className="mt-0.5 text-[11px] text-neutral-500">Create a task directly from any missing-page keyword.</p>
+                  <p className="mt-0.5 text-[11px] text-neutral-500">These keywords need a new landing page.</p>
                 </div>
                 <FilePlus2 size={16} className="text-amber-300" />
               </div>
@@ -121,14 +117,6 @@ export function KeywordMappingOverview({
                       <p className="truncate text-xs font-medium text-neutral-200">{keyword.suggestedPageName || keyword.keyword}</p>
                       <p className="truncate text-[10px] text-neutral-600">{keyword.keyword}</p>
                     </div>
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={() => startTransition(() => createKeywordSeoTaskAction(keyword.id, projectId))}
-                      className="rounded-md border border-amber-500/30 px-2 py-1 text-[10px] font-medium text-amber-300 hover:bg-amber-500/10 disabled:opacity-50"
-                    >
-                      Create task
-                    </button>
                   </div>
                 ))}
               </div>

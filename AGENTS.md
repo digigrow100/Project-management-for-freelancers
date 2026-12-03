@@ -51,9 +51,6 @@ Primary use cases:
 - SEO project management
 - web development projects
 - web application projects
-- admin personal tasks
-- team task assignment
-- task focus/time tracking
 - employee browser activity tracking
 - finance/payments/invoices
 - clients/services
@@ -102,10 +99,8 @@ Main authenticated routes live under:
 
 Important pages include:
 - `app/(app)/admin/page.tsx`
-- `app/(app)/admin/time-tracking/page.tsx`
 - `app/(app)/admin/employee-activity/page.tsx`
 - `app/(app)/admin/whatsapp-bridge/page.tsx`
-- `app/(app)/admin/my-tasks/page.tsx`
 - `app/(app)/projects/*`
 - `app/(app)/clients/*`
 - `app/(app)/finance/page.tsx`
@@ -113,7 +108,6 @@ Important pages include:
 - `app/(app)/domains/*`
 - `app/(app)/notes/*`
 - `app/(app)/seo/pages/page.tsx`
-- `app/(app)/today/page.tsx`
 - `app/(app)/settings/page.tsx`
 
 ## API routes
@@ -121,7 +115,6 @@ Important API groups:
 - `app/api/ai/*`
 - `app/api/admin/*`
 - `app/api/extension/*`
-- `app/api/presence/*`
 - `app/api/whatsapp-bridge/*`
 - `app/api/client-chat/*`
 - `app/api/site-config/route.ts`
@@ -567,15 +560,6 @@ and historical reporting are retained. Admin login still uses Supabase Auth, the
 approved network and MFA. Old member-view cookies cannot change the active role.
 Hosting customer access stays on its own authorization path.
 
-Admins manage SEO bot keys, assignments and results at /team. Bots sign in at
-/seo-bots/login or use an Authorization bearer key on GET /api/seo-bots/tasks
-and POST /api/seo-bots/tasks/{id}. The write body contains work_date from the
-queue, status (completed or blocked), summary, and optional evidence_url. Keys
-are shown once on creation or rotation and stored as digests only. Do not log
-or commit credentials. The Asia/Karachi work date is calculated at request
-time. Daily assignments roll over without a cron or external integration.
-
-
 Admin-only `/team` reuses AdminTeamPanel for roles, job roles, project grants, finance/renewals/credential access, invites and account management. Each member has a one-click POST “Open as member” control and an admin-gated `/team/view/[id]` access link (GET only shows the launch form). Member view keeps the original verified Supabase session; getCurrentProfile applies the selected member’s permissions only while the actor still has database-backed admin access. The HTTP-only Strict SameSite cookie is actor-bound and expires in one hour. A persistent banner returns to admin; member presence heartbeats are suppressed during admin inspection. Real member actions affect real records. No member passwords or login tokens are put in links. Logout clears the view cookie.
 
 Primary roles:
@@ -589,7 +573,7 @@ Admin:
 - can access finance/invoices/admin tools
 - manages WhatsApp mappings/history sharing
 - can see employee activity
-- can manage personal admin work/tasks
+- manages project and client records
 
 Members:
 - only see projects explicitly assigned to them
@@ -602,46 +586,13 @@ Always enforce permissions server-side, not only by hiding UI.
 
 ---
 
-# Projects and Task Workflow
+# Projects and SEO Workflow
 
-Root `/` sends effective admins to `/hosting` on web.housemysite.com and `/admin` on other hosts, and keeps the member focus dashboard for effective members on every host. Hosting customers are routed to `/client` by the existing verified hosting-identity check in getAuthenticatedProfile; the team member role alone never grants hosting-client access. The obsolete root admin overview is removed; project detail routes remain. TaskDetailModal also uses a viewport-bounded body portal, fixed header/footer and internal scrolling. Assigned workflow task popups reuse SeoWorkflowPanel for login/contact/placement editing; their server loader verifies the saved task owner and project access. Workflow forms expose the saved login/contact fields consistently, preserve encrypted passwords and require explicit password reveal.
+Projects organize client details, SEO workflows, website information and finance. The standalone task board, task scheduling, focus timers, task notes, task files and task-derived reports have been removed from the active app. Do not restore task routes, models, tables or task generation. Project assignments and SEO workflow records remain available. Historical migrations stay in the repository as migration history; the new forward migration removes their task tables from the live database.
 
-AdminWorkflowLauncher (Start My Work, including related team requests) uses a body portal and a viewport-bounded fixed-height flex dialog. Header and action footer do not grow with the queue; the middle content scrolls. Very short screens also permit scrolling inside the bounded header/footer. Close, Cancel and Escape dismiss without completing work; focus stays inside the dialog and returns on dismissal. Background scrolling is locked only while visible.
+The root route directs admins to the admin overview (or hosting dashboard on the configured hosting domain) and keeps project access permission-checked. Project detail routes remain active.
 
-Deferring a task closes only the acting member’s open time entries for that task; other tasks and members keep their timers. Simple pauses go to the queue tail; scheduled returns and admin requests appear in Pending.
-
-The app supports multiple project types, including:
-- SEO
-- Web Development
-- Web Application
-- other/general project workflows supported by the existing project model
-
-Task behavior includes:
-- task status/stages
-- task detail modal
-- files/attachments
-- notes
-- scheduling
-- priorities
-- personal/admin tasks
-- pause/continue/done flows
-- time tracking
-- task switching
-- blocked/admin-action states
-- member-focused task workflow
-
-When changing task behavior, inspect:
-- `lib/store.ts`
-- `lib/types.ts`
-- `components/TaskDetailModal.tsx`
-- `components/MemberTaskDetailModal.tsx`
-- `components/MemberFocusDashboard.tsx`
-- `components/AdminTaskCommandCenter.tsx`
-- relevant task migrations, especially `067_task_time_tracking.sql` and later workflow migrations
-
-Do not casually reintroduce a separate legacy flow when the current member focus workflow already handles the behavior.
-
----
+SEO module assignments remain independent of tasks. GSC/GBP review cycles, page audit checks, SEO workflow items, keyword data and report records remain in their existing tables. Saving a review updates its structured review data; it does not create a task or timer.
 
 # Admin Personal Work Time
 
@@ -663,28 +614,6 @@ It shows:
 
 It is driven by the employee activity Chrome extension and refreshes the summary from:
 - `app/api/extension/my-work-summary/route.ts`
-
-Detailed team/task time reporting:
-- `app/(app)/admin/time-tracking/page.tsx`
-- `components/AdminTimeTracking.tsx`
-
-Reports support:
-- Today
-- This Week
-- This Month
-- Custom date range
-- project/member filters
-- task sessions
-- start/end
-- duration
-- pause/skip/switch reasons
-- running sessions
-
-Relevant migrations:
-- `067_task_time_tracking.sql`
-- `084_accurate_time_tracking_reports.sql`
-
----
 
 # Employee Browser Activity Extension
 
@@ -744,15 +673,7 @@ Do not weaken URL sanitization, token checks, privacy controls, or retention beh
 
 # SEO Module
 
-Migration 103 supplies categories to future GSC/GBP cycle tasks. Migration 102 fills seeded SEO categories and carries the fresh batch into the current issuance day during release, retiring any legacy task created in the transition without changing source progress or time history. Migration 101 retires the former Maaz/Junaid automatic queue by prefixing keys with retired:, unassigning unfinished entries, and preserving completed/source/time history. Retired entries are excluded from operational project/open/member task lists and ownership setters cannot revive them. Fresh workflow keys include tabplan-v2. One fresh pending item per owned project/tab is seeded alongside current GSC/GBP cycles; demo guest tasks are replaced by actual prospect research, and placeholder records are omitted from live workflow panels. Completed source checks carry forward. The generator excludes demo placeholders and legacy GSC/GBP items (structured review tasks cover those), and uses strict saved owners where a project has a tab plan.
-
-The approved eight-project tab plan is applied by migration 100: Maaz owns Website Pages, Technical SEO, Blog Onsite and GSC; Junaid owns remaining Full Website tracking/setup, Social Media, Local Listing, Web 2.0, Guest Blogging, GBP and general recurring. Full Website technical items route to technical_seo. GSC/GBP review cycles create real member tasks through invoker database triggers. Saving review sections syncs their task checklist; finishing the cycle closes its task/timer and creates the next cycle task with a stable ID. Review tasks can start/pause normal focus timers. Assigned owners and admins can edit review checks directly from task cards and Full Details. These changes save the current structured review through its revision-checked RPC, preserve rows/notes, and finish the cycle automatically on the last check. Completed/stale cycles are rejected. Project review tabs remain available for detailed findings. Changing a review owner first closes the former member’s current review session and clears focus before the task transfers, retaining time history. Removing a GSC/GBP owner through the assignment action closes review timers and clears their open task assignment. Technical SEO has one tab-level owner control. Both member dashboard routes use the shared MemberFocusDashboard. Its assigned SEO tabs overview is removed; saved tab ownership and automatic task routing remain in place. System-created review tasks are excluded from the manual-task gate, so they do not block daily generation for other assigned tabs; undated reviews appear before legacy automatic work while manual/scheduled priorities and pauses remain intact. Archived projects and AI Ranko/Make Invo stay unassigned; completed tasks and running sessions are preserved. Paused/admin controls follow transferred tasks; historical sessions stay with their original worker.
-
-GSC, GBP and remaining recurring checks have independent assignment groups (`gsc`, `gbp`, `recurring_general`). `seoAssignmentRouting.ts` resolves original workflow items to these groups, preserving original IDs and legacy module-owner fallback. Migration 099 extends allowed groups. Eight existing team SEO projects have GSC owned by Maaz and GBP/general recurring owned by Junaid; AI Ranko/MakeInvo remain unassigned. Matching inactive open tasks were rerouted; active timers/admin requests and completed tasks were preserved. New group routing/UI requires this release; Migration 100 subsequently adds structured review tasks.
-
-GSC and GBP have separate tabs (`seoTab=gsc/gbp`): SeoReviewPanel, lib/seoReviewConfig.ts, lib/seoReviews.ts and lib/seoReviewActions.ts. Migration 098 was applied to production on 2026-10-11. Reviews save with optimistic revision checks in a transactional RPC. Saving a fully checked cycle archives a snapshot and resets only review checkboxes; rows/notes (including unresolved URLs) carry forward. Prior cycles are read-only. Current-cycle review rows can be removed; removal does not alter archived snapshots. Manual entry only: no Google APIs, automated indexing/disavow, is implemented. Review cycles now generate assigned tasks through migration 100. Existing GSC recurring and GBP setup records are shown in their respective tabs with original identities preserved.
-
-Technical SEO has a dedicated tab (`seoTab=technical`) grouping page technical checks, sitewide technical setup and recurring technical reviews. `lib/seoTechnical.ts` defines grouping. Website Pages retains content/headings/meta/keywords; Full Website retains tracking and business setup; Recurring SEO retains nontechnical reviews. Grouping preserves existing database IDs, progress, module owners and task routing; technical workflow ownership is now independent through technical_seo; page checks remain owned by Website Pages (both are Maaz under the approved plan). No migration is required.
+SEO data remains separate from the removed task system. Existing keyword groups, page checks, SEO workflow records, review cycles, assignments and reports are preserved. Assignment bars route SEO workflow records to project owners; they no longer create work queues.
 
 SEO projects include page-level and workflow features such as:
 - SEO pages/checklists
@@ -775,20 +696,14 @@ Important components:
 - `components/KeywordMappingOverview.tsx`
 - `components/KeywordsPanel.tsx`
 - `components/MonthlyPositionTracker.tsx`
-- `components/OnPageSeoPanel.tsx`
-- `components/TechnicalSeoPanel.tsx`
-- `components/OffPagePanel.tsx`
 - `components/SeoReportingPanel.tsx`
 - `components/SeoModuleAssignmentBar.tsx`
 
 Important migrations include:
-- `064_task_focus_dashboard.sql`
 - `065_project_urls.sql`
 - `066_keyword_mapping_workflow.sql`
 - `068_seo_project_pages_monthly_checks.sql`
 - `069_seed_known_seo_pages.sql`
-- `070_idle_seo_audit_task_pool.sql`
-- `071_one_open_idle_task_per_member.sql`
 - `072_team_job_roles.sql`
 - `075_expand_seo_page_checklist.sql`
 - `076_move_keywords_into_pages.sql`
@@ -845,7 +760,6 @@ Keep currencies separate unless an explicit conversion feature is added.
 - `app/(app)/notes/*`
 - `components/NotesPanel.tsx`
 - `components/NoteEditor.tsx`
-- `components/TaskNotesEditor.tsx`
 
 ## Domains / Renewals / Website management
 - `app/(app)/domains/*`
@@ -991,19 +905,6 @@ Current WhatsApp bridge extension version after this rollback/notice change:
 The old audio-transcription API/page hook should not be reintroduced unless explicitly requested.
 
 ---
-
-# Presence and Live Status
-
-Presence APIs:
-- `app/api/presence/route.ts`
-- `app/api/presence/team/route.ts`
-
-UI:
-- `components/PresenceHeartbeat.tsx`
-- admin dashboard presence/activity components
-
-Relevant migration:
-- `086_member_presence.sql`
 
 ---
 
