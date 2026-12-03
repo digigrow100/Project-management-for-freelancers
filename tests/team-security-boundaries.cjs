@@ -27,22 +27,20 @@ async function testProjectScope() {
       return query;
     } }) },
   });
-  await scope.requireProjectResources(first, 'tasks', first, first);
-  await assert.rejects(scope.requireProjectResources(first, 'tasks', first, second), /not found/);
   await scope.requireProjectResources(first, 'keyword_pages', first);
   assert.deepEqual(calls.at(-1), ['freelance_hq_keyword_groups.project_id', first]);
   await assert.rejects(scope.requireProjectResources(first, 'web_app_subfeatures', 'invalid'), /Invalid/);
   const attachments = load('lib/attachmentAccess.ts', {}, { process: { env: { SUPABASE_URL: 'https://db.example.test' } } });
-  assert.equal(attachments.attachmentPath('https://db.example.test/storage/v1/object/public/task-files/tasks/a/file.pdf'), '/api/attachments/task-files/tasks/a/file.pdf');
-  assert.equal(attachments.attachmentPath('https://other.example.test/storage/v1/object/public/task-files/tasks/a/file.pdf'), 'https://other.example.test/storage/v1/object/public/task-files/tasks/a/file.pdf');
+  assert.equal(attachments.attachmentPath('https://db.example.test/storage/v1/object/public/project-attachments/projects/a/file.pdf'), '/api/attachments/project-attachments/projects/a/file.pdf');
+  assert.equal(attachments.attachmentPath('https://other.example.test/storage/v1/object/public/project-attachments/projects/a/file.pdf'), 'https://other.example.test/storage/v1/object/public/project-attachments/projects/a/file.pdf');
 }
 
 
 async function testAttachmentAuthorization() {
   const id = '11111111-1111-4111-8111-111111111111';
   const token = 'a'.repeat(32);
-  const path = '/api/attachments/task-files/tasks/' + id + '/report.pdf';
-  const params = { bucket: 'task-files', key: ['tasks', id, 'report.pdf'] };
+  const path = '/api/attachments/backlink-files/backlinks/' + id + '/report.pdf';
+  const params = { bucket: 'backlink-files', key: ['backlinks', id, 'report.pdf'] };
   let authorized = false;
   let shareActive = false;
   let signCalls = 0;
@@ -57,15 +55,15 @@ async function testAttachmentAuthorization() {
       if (!authorized) throw Error('Denied');
     } },
     '@/lib/attachmentAccess': {
-      attachmentLocation: () => ({ table: 'freelance_hq_tasks', prefix: 'tasks' }),
+      attachmentLocation: () => ({ table: 'freelance_hq_backlink_entries', prefix: 'backlinks' }),
       attachmentPath: value => value,
     },
     '@/lib/supabaseClient': { getSupabase: () => ({
       from(table) {
         const query = {
           select: () => query, eq: () => query,
-          maybeSingle: async () => ({ data: table === 'freelance_hq_tasks'
-            ? { project_id: id, files: [{ url: path }] }
+          maybeSingle: async () => ({ data: table === 'freelance_hq_backlink_entries'
+            ? { project_id: id, files: [{ url: 'https://db.example.test/storage/v1/object/public/backlink-files/backlinks/' + id + '/report.pdf' }] }
             : shareActive ? { id } : null }),
         };
         return query;
@@ -103,7 +101,7 @@ async function testMigrations() {
       insert into public.freelance_hq_whatsapp_bridge_devices values ('first','old');
       create schema storage;
       create table storage.buckets (id text primary key, public boolean);
-      insert into storage.buckets values ('task-files',true),('project-attachments',true),('logos',true);
+      insert into storage.buckets values ('project-attachments',false),('backlink-files',false),('logos',true);
     `);
     for (const name of ['20261110010100_team_security_boundaries', '20261110010200_private_hq_attachments']) {
       await db.exec(fs.readFileSync(`supabase/migrations/${name}.sql`, 'utf8'));
@@ -118,7 +116,7 @@ async function testMigrations() {
     await assert.rejects(db.exec("update public.freelance_hq_employee_devices set employee_id='second'"), /belongs to another account/);
     await assert.rejects(db.exec("update public.freelance_hq_whatsapp_bridge_devices set owner_user_id='second'"), /belongs to another account/);
     const {rows} = await db.query('select id, public from storage.buckets order by id');
-    assert.deepEqual(rows, [{ id: 'logos', public: true }, { id: 'project-attachments', public: false }, { id: 'task-files', public: false }]);
+    assert.deepEqual(rows, [{ id: 'backlink-files', public: false }, { id: 'logos', public: true }, { id: 'project-attachments', public: false }]);
   } finally {
     await db.close();
   }

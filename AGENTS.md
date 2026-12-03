@@ -760,7 +760,6 @@ Keep currencies separate unless an explicit conversion feature is added.
 - `app/(app)/notes/*`
 - `components/NotesPanel.tsx`
 - `components/NoteEditor.tsx`
-- `components/TaskNotesEditor.tsx`
 
 ## Domains / Renewals / Website management
 - `app/(app)/domains/*`
