@@ -4,6 +4,12 @@
 delete from public.freelance_hq_ai_pending_actions
 where action_type = 'create_tasks';
 
+alter table public.freelance_hq_ai_pending_actions
+  drop constraint if exists freelance_hq_ai_pending_actions_action_type_check;
+alter table public.freelance_hq_ai_pending_actions
+  add constraint freelance_hq_ai_pending_actions_action_type_check
+  check (action_type in ('create_invoice', 'create_project', 'create_seo_report'));
+
 drop trigger if exists freelance_hq_review_tasks_after_assignment
   on public.freelance_hq_seo_module_assignments;
 drop trigger if exists freelance_hq_review_tasks_after_save
