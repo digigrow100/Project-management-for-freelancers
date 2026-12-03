@@ -77,6 +77,7 @@ import type {
   ThemePreference,
   SearchIntent,
   Service,
+  StoredAttachment,
   SeoModule,
   SeoAssignableModule,
   SeoModuleAssignment,
@@ -385,6 +386,27 @@ export async function listMemberSeoModuleAssignments(userId: string): Promise<Se
   return (data ?? []).map(row=>({projectId:row.project_id,module:row.module as SeoAssignableModule,assignedTo:row.assigned_to,assignedToName:""}));
 }
 
+async function assertModuleOwnerMatchesProjectRole(projectId: string, userId: string): Promise<void> {
+  const [{ data: projectRow, error: projectError }, { data: profileRow, error: profileError }] = await Promise.all([
+    getSupabase().from("freelance_hq_projects").select("type").eq("id", projectId).maybeSingle(),
+    getSupabase().from("freelance_hq_profiles").select("role, job_role").eq("id", userId).maybeSingle(),
+  ]);
+  if (projectError) throw projectError;
+  if (profileError) throw profileError;
+  if (!projectRow || !profileRow) throw new Error("Project or team member not found.");
+
+  const member = profileRow as { role: Role; job_role: JobRole | null };
+  if (member.role === "admin") return;
+
+  const projectType = (projectRow as { type: ProjectType }).type;
+  if (projectType === "seo" && member.job_role !== "seo_expert") {
+    throw new Error("SEO projects can only be assigned to an SEO Expert.");
+  }
+  if ((projectType === "web_dev" || projectType === "web_app") && member.job_role !== "web_developer") {
+    throw new Error("Web development projects can only be assigned to a Web Developer.");
+  }
+}
+
 export async function setSeoModuleAssignment(
   projectId: string,
   module: SeoAssignableModule,
@@ -392,7 +414,7 @@ export async function setSeoModuleAssignment(
 ): Promise<void> {
   const supabase = getSupabase();
   if (assignedTo) {
-    await assertAssigneeMatchesProjectRole(projectId, assignedTo);
+    await assertModuleOwnerMatchesProjectRole(projectId, assignedTo);
     const { error: assignmentError } = await supabase
       .from("freelance_hq_seo_module_assignments")
       .upsert(

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { AlertTriangle, Link2, Layers3, Target, Unlink, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, FilePlus2, Link2, Layers3, Target, Unlink, CheckCircle2 } from "lucide-react";
 import type { Keyword, KeywordGroup, KeywordPage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 

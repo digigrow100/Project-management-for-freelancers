@@ -73,6 +73,23 @@ function refresh(projectId?: string) {
   if (projectId) revalidatePath(`/projects/${projectId}`);
 }
 
+function refreshDomains() {
+  revalidatePath("/domains");
+}
+
+function domainActionErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  if (message === "NO_DYNADOT_KEY") {
+    return "No Dynadot API key is saved yet. Add one in Domains → Settings first.";
+  }
+  return message || "Something went wrong talking to Dynadot. Please try again.";
+}
+
+async function requireFolderAccess(projectId: string | null) {
+  if (projectId) return requireProjectAccess(projectId);
+  return requireProfile();
+}
+
 function str(formData: FormData, key: string): string {
   return String(formData.get(key) ?? "").trim();
 }
