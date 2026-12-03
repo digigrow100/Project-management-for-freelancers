@@ -63,7 +63,7 @@ async function testAttachmentAuthorization() {
         const query = {
           select: () => query, eq: () => query,
           maybeSingle: async () => ({ data: table === 'freelance_hq_backlink_entries'
-            ? { project_id: id, files: [{ url: 'https://db.example.test/storage/v1/object/public/backlink-files/backlinks/' + id + '/report.pdf' }] }
+            ? { project_id: id, files: [{ url: path }] }
             : shareActive ? { id } : null }),
         };
         return query;
