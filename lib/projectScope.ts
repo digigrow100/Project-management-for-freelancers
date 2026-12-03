@@ -6,7 +6,7 @@ const parentTables = {
   web_app_subfeatures: "freelance_hq_web_app_features",
 } as const;
 
-type Resource = keyof typeof parentTables | "tasks" | "stages" | "project_attachments"
+type Resource = keyof typeof parentTables | "project_attachments"
   | "backlink_categories" | "backlink_entries" | "keywords" | "keyword_groups"
   | "project_pages" | "technical_issues" | "content_items" | "seo_reports"
   | "outreach_prospects" | "competitor_backlinks" | "web_app_features";

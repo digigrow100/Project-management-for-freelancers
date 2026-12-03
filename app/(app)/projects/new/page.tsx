@@ -21,8 +21,7 @@ export default async function NewProjectPage() {
       </Link>
       <h1 className="text-2xl font-semibold text-neutral-50">New Project</h1>
       <p className="mt-1 text-sm text-neutral-500">
-        Pick a project type and we&apos;ll pre-fill the stages for you. You can add or rename
-        stages any time from the project page.
+        Choose a project type to organize its client details and SEO or website information.
       </p>
       <NewProjectForm clients={clients} />
     </div>

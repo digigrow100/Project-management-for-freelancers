@@ -1,33 +1,29 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { AppWindow, ListTodo, User } from "lucide-react";
+import { AppWindow, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type TabKey = "board" | "features" | "client";
+type TabKey = "features" | "client";
 
-const TABS: { key: TabKey; label: string; icon: typeof ListTodo }[] = [
-  { key: "board", label: "Stages & Tasks", icon: ListTodo },
+const TABS: { key: TabKey; label: string; icon: typeof AppWindow }[] = [
   { key: "features", label: "Features", icon: AppWindow },
   { key: "client", label: "Client Details", icon: User },
 ];
 
 /**
- * Top-level tab controller for non-SEO project types (web_dev/web_app/
- * digital_marketing/other), which still use freeform stages. SEO projects
+ * Top-level tab controller for non-SEO project types. SEO projects
  * use SeoProjectTabs instead.
  */
 export function ProjectDetailTabs({
-  board,
   features,
   clientDetails,
 }: {
-  board: ReactNode;
   features?: ReactNode;
   clientDetails?: ReactNode;
 }) {
-  const [active, setActive] = useState<TabKey>("board");
-  const content = { board, features, client: clientDetails } as const;
+  const [active, setActive] = useState<TabKey>(features !== undefined ? "features" : "client");
+  const content = { features, client: clientDetails } as const;
   const visibleTabs = TABS.filter(
     (tab) =>
       (tab.key !== "features" || features !== undefined) &&
@@ -58,7 +54,7 @@ export function ProjectDetailTabs({
         })}
       </div>
 
-      {content[active] ?? content.board}
+      {content[active] ?? content.client ?? content.features}
     </div>
   );
 }

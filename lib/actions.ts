@@ -1,12 +1,10 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import * as store from "./store";
 import { requireProjectResources } from "./projectScope";
 import { rateLimit } from "./security/rateLimit";
-import {toggleSeoReviewTaskCheckAction} from "./seoReviewActions";
 import {
   requireAdmin,
   requireBacklinkCredentialAccess,
@@ -15,13 +13,12 @@ import {
   requireProjectAccess,
   requireRenewalsAccess,
 } from "./auth";
-import { uploadBacklinkFile, uploadLogo, uploadProjectAttachment, uploadTaskFile } from "./storage";
+import { uploadBacklinkFile, uploadLogo, uploadProjectAttachment } from "./storage";
 import type {
   BacklinkCategoryType,
   BacklinkLink,
   BacklinkStatus,
   BillingFrequency,
-  ChecklistItem,
   ClientDetails,
   ClientServiceStatus,
   ContentStatus,
@@ -56,8 +53,6 @@ import type {
   SeoWorkflowPaymentStatus,
   SeoWorkflowVerificationStatus,
   SubFeatureStatus,
-  TaskPriority,
-  TaskStatus,
   TechnicalIssueStatus,
   ThemePreference,
   WebDevDetails,
@@ -74,8 +69,6 @@ export async function updateThemePreferenceAction(theme: ThemePreference) {
 
 function refresh(projectId?: string) {
   revalidatePath("/");
-  revalidatePath("/today");
-  revalidatePath("/my-tasks");
   revalidatePath("/projects");
   if (projectId) revalidatePath(`/projects/${projectId}`);
 }
@@ -95,30 +88,6 @@ function boolOrNull(value: string): boolean | null {
   if (value === "true") return true;
   if (value === "false") return false;
   return null;
-}
-
-interface RawChecklistItem {
-  id?: unknown;
-  text?: unknown;
-  done?: unknown;
-}
-
-function parseChecklistJson(formData: FormData): ChecklistItem[] {
-  const raw = str(formData, "checklistJson");
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return (parsed as RawChecklistItem[])
-      .filter((item) => item && typeof item.text === "string" && item.text.trim() !== "")
-      .map((item) => ({
-        id: typeof item.id === "string" && item.id ? item.id : randomUUID(),
-        text: String(item.text).trim(),
-        done: Boolean(item.done),
-      }));
-  } catch {
-    return [];
-  }
 }
 
 export async function createProjectAction(formData: FormData) {
@@ -278,316 +247,6 @@ export async function setSeoModuleAssignmentAction(input: {
   refresh(input.projectId);
 }
 
-export async function createTaskAction(formData: FormData) {
-  const projectId = str(formData, "projectId");
-  const stageId = str(formData, "stageId") || null;
-  const title = str(formData, "title");
-  const priority = (str(formData, "priority") || "medium") as TaskPriority;
-  const scheduledFor = str(formData, "scheduledFor") || null;
-  const markDoneOn = str(formData, "markDoneOn") || null;
-  const assignedTo = str(formData, "assignedTo") || null;
-  const checklist = parseChecklistJson(formData);
-  if (!projectId || !title) return;
-  await requireProjectAccess(projectId);
-  await requireProjectResources(projectId, "keywords", str(formData, "keywordId"));
-  await requireProjectResources(projectId, "keyword_pages", str(formData, "pageId"));
-  await requireProjectResources(projectId, "content_items", str(formData, "contentItemId"));
-  await requireProjectResources(projectId, "outreach_prospects", str(formData, "outreachProspectId"));
-  await requireProjectResources(projectId, "stages", stageId);
-  await requireProjectResources(projectId, "backlink_entries", str(formData, "backlinkEntryId"));
-
-  const task = await store.createTask({
-    projectId,
-    stageId,
-    title,
-    priority,
-    scheduledFor,
-    checklist,
-    markDoneOn,
-    assignedTo,
-    seoModule: (str(formData, "seoModule") || null) as SeoModule | null,
-    keywordId: str(formData, "keywordId") || null,
-    pageId: str(formData, "pageId") || null,
-    contentItemId: str(formData, "contentItemId") || null,
-    backlinkEntryId: str(formData, "backlinkEntryId") || null,
-    outreachProspectId: str(formData, "outreachProspectId") || null,
-  });
-
-  const attachments = formData.getAll("attachmentFile").filter((f): f is File => f instanceof File && f.size > 0);
-  for (const attachment of attachments) {
-    const uploaded = await uploadTaskFile(attachment, task.id);
-    if (uploaded) await store.addTaskFile(task.id, uploaded);
-  }
-
-  refresh(projectId);
-}
-
-export async function updateTaskDetailsAction(formData: FormData) {
-  const taskId = str(formData, "taskId");
-  const projectId = str(formData, "projectId");
-  if (!taskId || !projectId) return;
-  await requireProjectAccess(projectId);
-  await requireProjectResources(projectId, "tasks", taskId);
-  await requireProjectResources(projectId, "keywords", str(formData, "keywordId"));
-  await requireProjectResources(projectId, "keyword_pages", str(formData, "pageId"));
-  await requireProjectResources(projectId, "content_items", str(formData, "contentItemId"));
-  await requireProjectResources(projectId, "outreach_prospects", str(formData, "outreachProspectId"));
-  await requireProjectResources(projectId, "stages", str(formData, "stageId"));
-  await requireProjectResources(projectId, "backlink_entries", str(formData, "backlinkEntryId"));
-
-  await store.updateTaskDetails(taskId, {
-    title: str(formData, "title"),
-    notes: str(formData, "notes"),
-    priority: (str(formData, "priority") || "medium") as TaskPriority,
-    stageId: str(formData, "stageId") || null,
-    dueDate: str(formData, "dueDate") || null,
-    status: (str(formData, "status") || "todo") as TaskStatus,
-    scheduledFor: str(formData, "scheduledFor") || null,
-    checklist: parseChecklistJson(formData),
-    completedDate: str(formData, "completedDate") || null,
-    assignedTo: str(formData, "assignedTo") || null,
-    why: str(formData, "why"),
-    expectedOutcome: str(formData, "expectedOutcome"),
-    // Only present on the SEO task detail view — undefined here (non-SEO
-    // projects) leaves these columns untouched rather than clearing them.
-    ...(formData.has("seoModule") ? { seoModule: (str(formData, "seoModule") || null) as SeoModule | null } : {}),
-    ...(formData.has("keywordId") ? { keywordId: str(formData, "keywordId") || null } : {}),
-    ...(formData.has("pageId") ? { pageId: str(formData, "pageId") || null } : {}),
-    ...(formData.has("contentItemId") ? { contentItemId: str(formData, "contentItemId") || null } : {}),
-    ...(formData.has("backlinkEntryId") ? { backlinkEntryId: str(formData, "backlinkEntryId") || null } : {}),
-    ...(formData.has("outreachProspectId")
-      ? { outreachProspectId: str(formData, "outreachProspectId") || null }
-      : {}),
-  });
-  refresh(projectId);
-}
-
-export async function updateTaskStatusAction(taskId: string, projectId: string, status: TaskStatus) {
-  await requireProjectAccess(projectId);
-  await requireProjectResources(projectId, "tasks", taskId);
-  await store.updateTaskStatus(taskId, status);
-  refresh(projectId);
-}
-
-export async function toggleTodayAction(taskId: string, projectId: string, today: string) {
-  await requireProjectAccess(projectId);
-  await requireProjectResources(projectId, "tasks", taskId);
-  await store.toggleToday(taskId, today);
-  refresh(projectId);
-}
-
-export async function toggleChecklistItemAction(taskId: string, projectId: string, itemId: string) {
-  await requireProjectAccess(projectId);
-  await requireProjectResources(projectId, "tasks", taskId);
-  if (itemId.startsWith("review:")) {
-    await toggleSeoReviewTaskCheckAction(taskId, projectId, itemId);
-  } else {
-    await store.toggleChecklistItem(taskId, itemId);
-  }
-  refresh(projectId);
-}
-
-export async function updateMemberTaskBasicsAction(input: {
-  taskId: string;
-  priority: TaskPriority;
-  dueDate: string | null;
-  notes: string;
-  requirements: string;
-  promptSteps: string;
-}) {
-  const profile = await requireProfile();
-  await store.updateAssignedTaskBasics(input.taskId, profile.id, {
-    priority: input.priority,
-    dueDate: input.dueDate,
-    notes: input.notes.trim(),
-    requirements: input.requirements.trim(),
-    promptSteps: input.promptSteps.trim(),
-  });
-  revalidatePath("/my-tasks");
-  revalidatePath("/");
-}
-
-export async function startFocusTaskAction(taskId: string) {
-  const profile = await requireProfile();
-  await store.startTaskFocus(taskId, profile.id);
-  revalidatePath("/my-tasks");
-  revalidatePath("/");
-  revalidatePath("/admin");
-  revalidatePath("/admin/my-tasks");
-  revalidatePath("/admin/time-tracking");
-}
-
-export async function pauseFocusTaskAction(taskId: string) {
-  const profile = await requireProfile();
-  await store.pauseTaskFocus(taskId, profile.id);
-  revalidatePath("/my-tasks");
-  revalidatePath("/");
-  revalidatePath("/admin/time-tracking");
-}
-
-export async function setPausedTaskPendingModeAction(
-  taskId: string,
-  mode: "tomorrow" | "30m" | "1h",
-) {
-  const profile = await requireProfile();
-  await store.setPausedTaskPendingMode(taskId, profile.id, mode);
-  revalidatePath("/my-tasks");
-  revalidatePath("/");
-  revalidatePath("/today");
-  revalidatePath("/admin/time-tracking");
-}
-
-export async function skipFocusTaskAction(
-  taskId: string,
-  reason: import("./types").TaskSkipReason,
-) {
-  const profile = await requireProfile();
-  await store.skipTaskFocus(taskId, profile.id, reason);
-  revalidatePath("/my-tasks");
-  revalidatePath("/");
-  revalidatePath("/today");
-  revalidatePath("/admin/time-tracking");
-}
-
-
-export async function sendTaskToAdminAction(taskId: string, note: string) {
-  const profile = await requireProfile();
-  await store.sendTaskToAdmin(taskId, profile.id, note);
-  revalidatePath("/");
-  revalidatePath("/my-tasks");
-  revalidatePath("/today");
-  revalidatePath("/admin");
-  revalidatePath("/admin/my-tasks");
-}
-
-export async function setAssignedPageChecklistStatusAction(
-  taskId: string,
-  itemId: string,
-  status: "pending" | "done" | "not_applicable",
-) {
-  const profile = await requireProfile();
-  await store.setPageChecklistStatusFromAssignedTask(taskId, profile.id, itemId, status);
-  revalidatePath("/");
-  revalidatePath("/my-tasks");
-  revalidatePath("/today");
-}
-
-export async function completeFocusTaskAction(taskId: string) {
-  const profile = await requireProfile();
-  await store.completeTaskFromFocus(taskId, profile.id);
-  revalidatePath("/my-tasks");
-  revalidatePath("/");
-  revalidatePath("/today");
-  revalidatePath("/admin/time-tracking");
-}
-
-export async function bulkCompleteFocusTasksAction(taskIds: string[]) {
-  const profile = await requireProfile();
-  await store.completeTasksFromFocus(taskIds, profile.id);
-  revalidatePath("/my-tasks");
-  revalidatePath("/");
-  revalidatePath("/today");
-  revalidatePath("/admin/time-tracking");
-}
-
-export async function deleteTaskAction(taskId: string, projectId: string) {
-  await requireProjectAccess(projectId);
-  await requireProjectResources(projectId, "tasks", taskId);
-  await store.deleteTask(taskId);
-  refresh(projectId);
-}
-
-
-export async function getAdminWorkQueueAction() {
-  const profile = await requireAdmin();
-  const [domains, domainClients, renewals, clients] = await Promise.all([
-    store.listDomains(),
-    store.listDomainClients(),
-    store.listRenewals(),
-    store.listClients(),
-  ]);
-  await Promise.all([
-    store.ensureDomainExpiryAdminWorkItems(profile.id, domains, domainClients, renewals),
-    store.ensureMonthlyInvoiceAdminWorkItems(profile.id, clients),
-  ]);
-  const [items, settings] = await Promise.all([
-    store.listAdminWorkItems(profile.id),
-    store.getAdminWorkflowSettings(profile.id),
-  ]);
-  return { items, settings };
-}
-
-export async function createAdminPersonalTaskAction(formData: FormData) {
-  const profile = await requireAdmin();
-  const title = str(formData, "title");
-  if (!title) return;
-  await store.createAdminPersonalWorkItem({
-    ownerId: profile.id,
-    title,
-    details: str(formData, "details"),
-    priority: (str(formData, "priority") || "medium") as TaskPriority,
-    dueDate: str(formData, "dueDate") || null,
-  });
-  revalidatePath("/admin");
-  revalidatePath("/admin/my-tasks");
-}
-
-export async function updateAdminPersonalTaskAction(formData: FormData) {
-  const profile = await requireAdmin();
-  const id = str(formData, "id");
-  if (!id) return;
-  await store.updateAdminPersonalWorkItem(id, profile.id, {
-    title: str(formData, "title"),
-    details: str(formData, "details"),
-    priority: (str(formData, "priority") || "medium") as TaskPriority,
-    dueDate: str(formData, "dueDate") || null,
-  });
-  revalidatePath("/admin");
-  revalidatePath("/admin/my-tasks");
-}
-
-export async function completeAdminWorkItemAction(id: string) {
-  const profile = await requireAdmin();
-  await store.completeAdminWorkItem(id, profile.id);
-  revalidatePath("/admin");
-  revalidatePath("/admin/my-tasks");
-  revalidatePath("/");
-  revalidatePath("/my-tasks");
-}
-
-export async function snoozeAdminWorkItemAction(
-  id: string,
-  mode: "30m" | "1h" | "tomorrow" | "after_next_task",
-) {
-  const profile = await requireAdmin();
-  await store.snoozeAdminWorkItem(id, profile.id, mode);
-  revalidatePath("/admin");
-  revalidatePath("/admin/my-tasks");
-}
-
-export async function snoozeAllAdminWorkAction(minutes: 30 | 60 | 120) {
-  const profile = await requireAdmin();
-  await store.snoozeAllAdminWork(profile.id, minutes);
-  revalidatePath("/admin");
-  revalidatePath("/admin/my-tasks");
-}
-
-export async function clearAdminWorkflowSnoozeAction() {
-  const profile = await requireAdmin();
-  await store.clearAdminWorkflowSnooze(profile.id);
-  revalidatePath("/admin");
-  revalidatePath("/admin/my-tasks");
-}
-
-export async function addStageAction(formData: FormData) {
-  const projectId = String(formData.get("projectId") ?? "");
-  const name = String(formData.get("name") ?? "").trim();
-  if (!projectId || !name) return;
-  await requireProjectAccess(projectId);
-  await store.addStage(projectId, name);
-  refresh(projectId);
-}
-
 export async function archiveProjectAction(projectId: string, archived: boolean) {
   await requireProjectAccess(projectId);
   await store.archiveProject(projectId, archived);
@@ -635,28 +294,6 @@ export async function updateBusinessProfileAction(formData: FormData) {
     },
   });
   revalidatePath("/settings");
-}
-
-export async function addTaskFileAction(formData: FormData) {
-  const taskId = str(formData, "taskId");
-  const projectId = str(formData, "projectId");
-  const file = formData.get("file");
-  if (!taskId || !projectId || !(file instanceof File)) return;
-  await requireProjectAccess(projectId);
-  await requireProjectResources(projectId, "tasks", taskId);
-
-  const uploaded = await uploadTaskFile(file, taskId);
-  if (!uploaded) return;
-
-  await store.addTaskFile(taskId, uploaded);
-  refresh(projectId);
-}
-
-export async function removeTaskFileAction(taskId: string, projectId: string, url: string) {
-  await requireProjectAccess(projectId);
-  await requireProjectResources(projectId, "tasks", taskId);
-  await store.removeTaskFile(taskId, url);
-  refresh(projectId);
 }
 
 export async function addProjectAttachmentAction(formData: FormData) {
@@ -908,7 +545,7 @@ export async function disableSharingAction(projectId: string) {
 
 /**
  * Billing. Kept admin-only since payment plans and the payment ledger are
- * financial data, unlike ordinary task/project management which members can
+ * financial data, unlike ordinary project management which members can
  * be given access to.
  */
 export async function setPaymentPlanAction(formData: FormData) {
@@ -1478,18 +1115,6 @@ export async function updateKeywordAction(formData: FormData) {
   revalidatePath(`/projects/${projectId}`);
 }
 
-export async function getAssignedTaskWorkflowAction(taskId: string) {
-  const profile = await requireProfile();
-  const tasks = await store.getMyTasks(profile.id);
-  const task = tasks.find((entry) => entry.id === taskId);
-  if (!task) throw new Error("Task is not assigned to you.");
-  await requireProjectAccess(task.projectId);
-  const parts = task.fallbackTemplateKey?.split(":") ?? [];
-  if (parts[0] !== "workflow" || parts[1] === "website_pages") return null;
-  const items = await store.listSeoWorkflowItems(task.projectId);
-  return items.find((item) => item.id === parts[2] && item.module === parts[1]) ?? null;
-}
-
 export async function updateSeoWorkflowItemStatusAction(input: {
   projectId: string;
   itemId: string;
@@ -1584,29 +1209,6 @@ export async function importKeywordsAction(
   const count = await store.createKeywordsBulk(projectId, rows);
   revalidatePath(`/projects/${projectId}`);
   return count;
-}
-
-export async function createKeywordSeoTaskAction(keywordId: string, projectId: string) {
-  await requireProjectAccess(projectId);
-  const keywords = await store.listKeywords(projectId);
-  const keyword = keywords.find((item) => item.id === keywordId);
-  if (!keyword) return;
-
-  await store.createTask({
-    projectId,
-    stageId: null,
-    title: keyword.targetMode === "new_page_required"
-      ? `Create SEO page: ${keyword.suggestedPageName || keyword.keyword}`
-      : `SEO work: ${keyword.keyword}`,
-    notes: keyword.targetMode === "new_page_required"
-      ? `Create and optimize a new page targeting "${keyword.keyword}".`
-      : `Review and optimize the mapped page for "${keyword.keyword}".`,
-    priority: keyword.priority,
-    seoModule: "on_page",
-    keywordId: keyword.id,
-    pageId: keyword.primaryPageId,
-  });
-  revalidatePath(`/projects/${projectId}`);
 }
 
 export async function setKeywordTrackedAction(id: string, projectId: string, isTracked: boolean) {
@@ -1811,23 +1413,6 @@ export async function updateTechnicalIssueAction(id: string, projectId: string, 
   revalidatePath(`/projects/${projectId}`);
 }
 
-export async function createFixTaskForIssueAction(issueId: string, projectId: string) {
-  await requireProjectAccess(projectId);
-  const issues = await store.listTechnicalIssues(projectId);
-  const issue = issues.find((i) => i.id === issueId);
-  if (!issue) return;
-
-  const task = await store.createTask({
-    projectId,
-    stageId: null,
-    title: `Fix: ${issue.title}`,
-    priority: issue.priority,
-    seoModule: "technical",
-  });
-  await store.updateTechnicalIssue(issueId, { fixTaskId: task.id, status: "in_progress" });
-  revalidatePath(`/projects/${projectId}`);
-}
-
 export async function deleteTechnicalIssueAction(id: string, projectId: string) {
   await requireProjectAccess(projectId);
   await requireProjectResources(projectId, "technical_issues", id);
@@ -1870,18 +1455,6 @@ export async function deleteContentItemAction(id: string, projectId: string) {
   revalidatePath(`/projects/${projectId}`);
 }
 
-export async function getSeoTaskReportAction(
-  projectId: string,
-  startDate: string,
-  endDate: string,
-) {
-  await requireProjectAccess(projectId);
-  if (!startDate || !endDate || startDate > endDate) {
-    throw new Error("Invalid report date range.");
-  }
-  return store.buildSeoTaskReport(projectId, startDate, endDate);
-}
-
 export async function generateSeoReportAction(
   projectId: string,
   period: string,
@@ -1895,10 +1468,6 @@ export async function generateSeoReportAction(
     const draft = await store.buildSeoReportDraft(projectId, period, periodType);
 
     const completedWorkLines: string[] = [];
-    if (draft.completedTaskTitles.length > 0) {
-      completedWorkLines.push("Completed this period:");
-      for (const title of draft.completedTaskTitles) completedWorkLines.push(`- ${title}`);
-    }
     if (draft.rankMovements.length > 0) {
       completedWorkLines.push("", "Keyword movement:");
       for (const m of draft.rankMovements) {
@@ -1985,22 +1554,6 @@ export async function deleteOutreachProspectAction(id: string, projectId: string
   revalidatePath(`/projects/${projectId}`);
 }
 
-export async function createFollowUpTaskForProspectAction(prospectId: string, projectId: string) {
-  await requireProjectAccess(projectId);
-  const prospects = await store.listOutreachProspects(projectId);
-  const prospect = prospects.find((p) => p.id === prospectId);
-  if (!prospect) return;
-
-  await store.createTask({
-    projectId,
-    stageId: null,
-    title: `Follow up: ${prospect.website}`,
-    seoModule: "off_page",
-    outreachProspectId: prospect.id,
-  });
-  revalidatePath(`/projects/${projectId}`);
-}
-
 export async function createCompetitorBacklinkAction(formData: FormData) {
   const projectId = str(formData, "projectId");
   const competitorUrl = str(formData, "competitorUrl");
@@ -2062,77 +1615,6 @@ export async function importBacklinkTemplateItemsAction(projectId: string, itemI
  * token itself, so a link only ever grants access to the one project it was created
  * for, and a disabled/regenerated link (null or different token) grants nothing.
  */
-export async function createClientTaskAction(formData: FormData) {
-  const token = str(formData, "shareToken");
-  const title = str(formData, "title");
-  if (!token || !title) return;
-
-  const project = await store.getProjectByShareToken(token);
-  if (!project) return;
-
-  const stageId = str(formData, "stageId") || null;
-  const notes = str(formData, "notes");
-  await rateLimit("shared-project-task", project.id, 25, 300);
-  await requireProjectResources(project.id, "stages", stageId);
-
-  const task = await store.createTask({
-    projectId: project.id,
-    stageId,
-    title,
-    notes,
-  });
-
-  const attachments = formData.getAll("attachmentFile").filter((f): f is File => f instanceof File && f.size > 0);
-  for (const attachment of attachments) {
-    const uploaded = await uploadTaskFile(attachment, task.id);
-    if (uploaded) await store.addTaskFile(task.id, uploaded);
-  }
-
-  revalidatePath(`/share/${token}`);
-  refresh(project.id);
-  return task.id;
-}
-
-export async function addClientTaskFileAction(formData: FormData) {
-  const token = str(formData, "shareToken");
-  const taskId = str(formData, "taskId");
-  const file = formData.get("file");
-  if (!token || !taskId || !(file instanceof File)) return;
-
-  const project = await store.getProjectByShareToken(token);
-  if (!project) return;
-
-  await rateLimit("shared-project-upload", project.id, 40, 300);
-  await requireProjectResources(project.id, "tasks", taskId);
-
-  const uploaded = await uploadTaskFile(file, taskId);
-  if (!uploaded) return;
-
-  await store.addTaskFile(taskId, uploaded);
-  revalidatePath(`/share/${token}`);
-  refresh(project.id);
-}
-
-/**
- * Domain reselling. Admin-only, same as Finance — this is business inventory, not
- * ordinary project/task management members should touch. Actions that talk to
- * Dynadot return a typed {ok,error} result instead of throwing, since a reseller
- * API call failing (bad key, domain not in that account, rate limit, etc.) should
- * surface as an inline message, not crash the page.
- */
-
-function refreshDomains() {
-  revalidatePath("/domains");
-}
-
-function domainActionErrorMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : "";
-  if (message === "NO_DYNADOT_KEY") {
-    return "No Dynadot API key is saved yet. Add one in Domains → Settings first.";
-  }
-  return message || "Something went wrong talking to Dynadot. Please try again.";
-}
-
 export async function createDomainClientAction(
   formData: FormData,
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
@@ -2501,32 +1983,6 @@ export async function deleteNoteAction(noteId: string) {
   }
   await store.deleteNote(noteId);
   refreshNotes();
-}
-
-export async function saveTaskNoteAction(taskId: string, projectId: string, contentJson: string) {
-  const profile = await requireProjectAccess(projectId);
-  await requireProjectResources(projectId, "tasks", taskId);
-  await store.upsertTaskNote(taskId, parseRichContent(contentJson), profile.id);
-  revalidatePath(`/projects/${projectId}`);
-}
-
-export async function getTaskNoteAction(taskId: string, projectId: string): Promise<RichContent> {
-  await requireProjectAccess(projectId);
-  await requireProjectResources(projectId, "tasks", taskId);
-  const note = await store.getTaskNote(taskId);
-  return note?.content ?? {};
-}
-
-/**
- * Note folders: one level under a project (or under the project-independent
- * "General" bucket when projectId is null). Anyone who can access the
- * project can create/rename/delete its folders — General is open to any
- * signed-in user. This is separate from each note's own author/admin/
- * assignee edit rules.
- */
-async function requireFolderAccess(projectId: string | null) {
-  if (projectId) return requireProjectAccess(projectId);
-  return requireProfile();
 }
 
 export async function createNoteFolderAction(

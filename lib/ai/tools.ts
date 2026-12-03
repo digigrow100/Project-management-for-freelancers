@@ -44,12 +44,6 @@ function currentPeriod(periodType: "daily" | "weekly" | "monthly"): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 }
 
-function addDays(dateKey: string, days: number): string {
-  const [y, m, d] = dateKey.split("-").map(Number);
-  const date = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + days));
-  return date.toISOString().slice(0, 10);
-}
-
 /**
  * `conversationId` is only used by the propose_* tools below, to stage the
  * pending action against the current conversation — read-only tools ignore
@@ -112,31 +106,6 @@ async function resolveEntity(profile: Profile, args: Record<string, unknown>): P
   return { error: `Unknown entityType: ${String(entityType)}` };
 }
 
-async function getTeamReport(profile: Profile, args: Record<string, unknown>): Promise<unknown> {
-  const period = args.period === "today" ? "today" : "this_week";
-  const memberName = typeof args.memberName === "string" ? args.memberName.trim().toLowerCase() : "";
-
-  const projects = await store.getProjectsForProfile(profile);
-  const members = await store.listTeamMembers();
-  const performance = await activity.getTeamPerformance(
-    projects.filter((p) => !p.archived),
-    members,
-    store.todayDateKey(),
-  );
-  const memberIdByName = new Map(members.map((m) => [m.name, m.id]));
-
-  const filtered = memberName
-    ? performance.filter((p) => p.memberName.toLowerCase().includes(memberName))
-    : performance;
-
-  return filtered.map((p) => ({
-    memberId: memberIdByName.get(p.memberName) ?? null,
-    member: p.memberName,
-    completed: period === "today" ? p.completedToday : p.completedThisWeek,
-    projects: period === "today" ? p.projectNamesToday : undefined,
-  }));
-}
-
 async function getClientSummary(profile: Profile, args: Record<string, unknown>): Promise<unknown> {
   if (profile.role !== "admin") return denyAdmin();
   const clientId = String(args.clientId ?? "");
@@ -165,28 +134,9 @@ async function getClientSummary(profile: Profile, args: Record<string, unknown>)
 async function getProjectStatus(profile: Profile, args: Record<string, unknown>): Promise<unknown> {
   const projectId = String(args.projectId ?? "");
   if (!projectId || !(await assertProjectAccess(profile, projectId))) return denyProject();
-
   const project = await store.getProject(projectId);
   if (!project) return { error: "Project not found." };
-
-  const [progress, tasks] = await Promise.all([store.getProjectProgress(project.id), store.getTasksByProject(project.id)]);
-  const openTasks = tasks.filter((t) => t.status !== "done");
-
-  return {
-    projectId: project.id,
-    project: project.name,
-    type: project.type,
-    archived: project.archived,
-    tasksDone: progress.done,
-    tasksTotal: progress.total,
-    openTasks: openTasks.slice(0, 10).map((t) => ({
-      title: t.title,
-      status: t.status,
-      priority: t.priority,
-      dueDate: t.dueDate,
-      assignedTo: t.assignedToName,
-    })),
-  };
+  return { projectId: project.id, project: project.name, type: project.type, archived: project.archived, description: project.description };
 }
 
 async function getSeoReport(profile: Profile, args: Record<string, unknown>): Promise<unknown> {
@@ -224,34 +174,6 @@ async function getInvoiceStatus(profile: Profile, args: Record<string, unknown>)
   }));
 }
 
-async function getPendingTasks(profile: Profile, args: Record<string, unknown>): Promise<unknown> {
-  const scope = args.scope === "project" || args.scope === "all" ? args.scope : "mine";
-  const projects = await store.getProjectsForProfile(profile);
-  const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
-
-  let tasks;
-  if (scope === "mine") {
-    tasks = (await store.getMyTasks(profile.id)).filter((t) => t.status !== "done");
-  } else if (scope === "project") {
-    const projectId = String(args.projectId ?? "");
-    if (!projectId || !(await assertProjectAccess(profile, projectId))) return denyProject();
-    tasks = (await store.getTasksByProject(projectId)).filter((t) => t.status !== "done");
-  } else {
-    const visibleIds = new Set(projects.map((p) => p.id));
-    tasks = (await store.getOpenTasks()).filter((t) => visibleIds.has(t.projectId));
-  }
-
-  return tasks.slice(0, 25).map((t) => ({
-    title: t.title,
-    projectId: t.projectId,
-    project: projectNameById.get(t.projectId) ?? null,
-    status: t.status,
-    priority: t.priority,
-    dueDate: t.dueDate,
-    assignedTo: t.assignedToName,
-  }));
-}
-
 async function getDashboardActivityTool(profile: Profile, args: Record<string, unknown>): Promise<unknown> {
   const projects = (await store.getProjectsForProfile(profile)).filter((p) => !p.archived);
   const date = typeof args.date === "string" && args.date ? args.date : store.todayDateKey();
@@ -273,58 +195,6 @@ async function getDashboardActivityTool(profile: Profile, args: Record<string, u
 /* as a card; only a confirmed click (app/api/ai/confirm) executes the   */
 /* real, existing Server Action.                                         */
 /* -------------------------------------------------------------------- */
-
-interface RawTaskInput {
-  title?: unknown;
-}
-
-async function proposeTaskSchedule(profile: Profile, args: Record<string, unknown>, conversationId: string): Promise<unknown> {
-  const projectId = String(args.projectId ?? "");
-  if (!projectId || !(await assertProjectAccess(profile, projectId))) return denyProject();
-
-  const project = await store.getProject(projectId);
-  if (!project) return { error: "Project not found." };
-
-  const rawTasks = Array.isArray(args.tasks) ? (args.tasks as RawTaskInput[]) : [];
-  const titles = rawTasks.map((t) => String(t?.title ?? "").trim()).filter(Boolean);
-  if (titles.length === 0) return { error: "No tasks provided. Ask the user what tasks they want before proposing anything." };
-
-  let assigneeId: string | null = null;
-  let assigneeName: string | null = null;
-  if (typeof args.assigneeId === "string" && args.assigneeId) {
-    const members = await store.listTeamMembers();
-    const member = members.find((m) => m.id === args.assigneeId);
-    if (!member) {
-      return { error: "That team member id doesn't match anyone on the team. Use resolve_entity with entityType 'team_member' to find the right id first." };
-    }
-    assigneeId = member.id;
-    assigneeName = member.name;
-  }
-
-  const days = Math.max(1, Math.min(90, Math.round(Number(args.days)) || 1));
-  const startDate = typeof args.startDate === "string" && args.startDate ? args.startDate : store.todayDateKey();
-
-  const scheduled = titles.map((title, i) => ({
-    title,
-    scheduledFor: addDays(startDate, Math.floor((i * days) / titles.length)),
-  }));
-
-  const summary = `${scheduled.length} task${scheduled.length === 1 ? "" : "s"} for "${project.name}", spread across ${days} day${days === 1 ? "" : "s"} starting ${startDate}${assigneeName ? `, assigned to ${assigneeName}` : ""}.`;
-  const pending = await store.createAiPendingAction({
-    conversationId,
-    createdBy: profile.id,
-    actionType: "create_tasks",
-    payload: { projectId, assigneeId, tasks: scheduled },
-    summary,
-  });
-
-  return {
-    pendingActionId: pending.id,
-    actionType: "create_tasks",
-    summary,
-    preview: { projectId, assignee: assigneeName, tasks: scheduled },
-  };
-}
 
 interface RawInvoiceItemInput {
   description?: unknown;
@@ -443,14 +313,11 @@ async function proposeSeoReport(profile: Profile, args: Record<string, unknown>,
 
 export const AI_TOOL_HANDLERS: Record<string, AiToolHandler> = {
   resolve_entity: resolveEntity,
-  get_team_report: getTeamReport,
   get_client_summary: getClientSummary,
   get_project_status: getProjectStatus,
   get_seo_report: getSeoReport,
   get_invoice_status: getInvoiceStatus,
-  get_pending_tasks: getPendingTasks,
   get_dashboard_activity: getDashboardActivityTool,
-  propose_task_schedule: proposeTaskSchedule,
   propose_invoice: proposeInvoice,
   propose_project: proposeProject,
   propose_seo_report: proposeSeoReport,

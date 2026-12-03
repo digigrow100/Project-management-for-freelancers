@@ -7,7 +7,7 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
  * anon key and the request's cookies. This is used exclusively for `.auth.*`
  * calls (sign in, sign out, get session) — never to query app data. Every
  * table has RLS enabled with no policies, so this client has zero access to
- * projects/tasks/etc. even if misused; all real data access continues to go
+ * application data even if misused; all real data access continues to go
  * through the service-role client in lib/supabaseClient.ts.
  *
  * This app never calls Supabase auth from client-side ("use client") code —

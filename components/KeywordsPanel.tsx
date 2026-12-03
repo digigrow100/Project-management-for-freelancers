@@ -187,7 +187,6 @@ export function KeywordsPanel({
   monthlyPositions,
   groups,
   pagesByGroup,
-  taskCountByKeyword = {},
 }: {
   projectId: string;
   projectName: string;
@@ -196,8 +195,6 @@ export function KeywordsPanel({
   monthlyPositions: Record<string, KeywordMonthlyPosition[]>;
   groups: KeywordGroup[];
   pagesByGroup: Record<string, KeywordPage[]>;
-  /** How many tasks link to each keyword (via task.keywordId) — shown as a "related tasks" badge. */
-  taskCountByKeyword?: Record<string, number>;
 }) {
   const [isPending, startTransition] = useTransition();
   const [adding, setAdding] = useState(false);
@@ -266,7 +263,6 @@ export function KeywordsPanel({
       <KeywordRow
         key={keyword.id}
         keyword={keyword}
-        taskCount={taskCountByKeyword[keyword.id] ?? 0}
         history={rankHistory[keyword.id] ?? []}
         groups={groups}
         pagesByGroup={pagesByGroup}
@@ -335,7 +331,7 @@ export function KeywordsPanel({
 
   return (
     <div className="flex flex-col gap-6">
-      <KeywordMappingOverview projectId={projectId} keywords={keywords} groups={groups} pagesByGroup={pagesByGroup} />
+      <KeywordMappingOverview keywords={keywords} groups={groups} pagesByGroup={pagesByGroup} />
 
       <KeywordGroupsCarousel
         projectId={projectId}
@@ -963,7 +959,6 @@ function KeywordRow({
   onStatusChange,
   onToggleTracked,
   onTogglePage,
-  taskCount = 0,
 }: {
   keyword: Keyword;
   history: KeywordRankHistoryEntry[];
@@ -980,7 +975,6 @@ function KeywordRow({
   onStatusChange: (status: KeywordStatus) => void;
   onToggleTracked: () => void;
   onTogglePage: (pageId: string, assign: boolean) => void;
-  taskCount?: number;
 }) {
   const assignedPages = keyword.pageIds
     .map((id) => Object.values(pagesByGroup).flat().find((p) => p.id === id))
@@ -1042,11 +1036,6 @@ function KeywordRow({
             </span>
             {keyword.searchIntent && (
               <span className="rounded-full bg-base-800 px-2 py-0.5">{INTENT_LABEL[keyword.searchIntent]}</span>
-            )}
-            {taskCount > 0 && (
-              <span className="rounded-full bg-base-800 px-2 py-0.5">
-                {taskCount} related task{taskCount === 1 ? "" : "s"}
-              </span>
             )}
           </div>
           {keyword.notes && <p className="mt-1.5 break-words text-xs text-neutral-500">{keyword.notes}</p>}

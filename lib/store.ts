@@ -1,10 +1,8 @@
 import { attachmentPath } from "./attachmentAccess";
 import { requireProjectResources } from "./projectScope";
-import { seoAssignmentGroup, seoItemOwner } from "./seoAssignmentRouting";
 import { randomBytes, randomUUID } from "node:crypto";
-import { businessDateKey, businessTomorrowMorningIso } from "./date";
+import { businessDateKey } from "./date";
 import { getSupabase } from "./supabaseClient";
-import { PROJECT_TEMPLATES } from "./templates";
 import { decryptSecret, encryptSecret, hashVaultPassword, verifyVaultPassword } from "./backlinkCrypto";
 import type {
   AiActionType,
@@ -14,9 +12,6 @@ import type {
   AiPendingAction,
   AiPendingActionStatus,
   AiToolCallRecord,
-  AdminTimeTrackingEntry,
-  AdminWorkItem,
-  AdminWorkflowSettings,
   BacklinkCategory,
   BacklinkCategoryType,
   BacklinkEntry,
@@ -53,7 +48,6 @@ import type {
   KeywordRankHistoryEntry,
   KeywordStatus,
   LoginMethod,
-  MemberPresence,
   Note,
   NoteFolder,
   OnPageStatus,
@@ -95,23 +89,11 @@ import type {
   SeoWorkflowApprovalStatus,
   SeoReport,
   SeoReportMetrics,
-  SeoTaskReportData,
-  SeoTaskReportItem,
-  Stage,
-  Task,
-  TaskFocusState,
-  TaskTimeEntry,
-  TaskTimeStopReason,
-  TaskTimeSummary,
-  TaskFile,
-  TaskNote,
   TechnicalIssue,
   TechnicalIssueStatus,
   Renewal,
   RenewalServiceType,
   RenewalStatus,
-  TaskPriority,
-  TaskStatus,
   WebAppFeature,
   WebAppSubFeature,
   WebDevDetails,
@@ -145,96 +127,7 @@ interface ProjectRow {
   updated_at: string;
 }
 
-interface StageRow {
-  id: string;
-  project_id: string;
-  name: string;
-  order_index: number;
-}
-
-interface TaskRow {
-  id: string;
-  project_id: string;
-  stage_id: string | null;
-  title: string;
-  notes: string;
-  status: TaskStatus;
-  priority: TaskPriority;
-  due_date: string | null;
-  scheduled_for: string | null;
-  checklist: ChecklistItem[];
-  files: (TaskFile | string)[];
-  created_at: string;
-  updated_at: string;
-  completed_at: string | null;
-  order_index: number;
-  assigned_to: string | null;
-  why: string;
-  expected_outcome: string;
-  seo_module: SeoModule | null;
-  keyword_id: string | null;
-  page_id: string | null;
-  content_item_id: string | null;
-  backlink_entry_id: string | null;
-  outreach_prospect_id: string | null;
-  is_fallback: boolean;
-  fallback_template_key: string | null;
-  waiting_for_admin: boolean;
-}
-
-/** Normalizes legacy plain-string image URLs (from before file attachments were
- * generalized) alongside the current {url, name, type, size} shape. */
-function normalizeFiles(files: (TaskFile | string)[] | null | undefined): TaskFile[] {
-  return (files ?? []).map((f) =>
-    typeof f === "string" ? { url: f, name: f.split("/").pop() || "file", type: "image/*", size: 0 } : f,
-  );
-}
-
-function toStage(row: StageRow): Stage {
-  return { id: row.id, name: row.name, order: row.order_index };
-}
-
-/** `nameById` is optional so callers that don't need the resolved assignee name (e.g. a single-row update) can skip the extra query. */
-function toTask(row: TaskRow, nameById?: Map<string, string>): Task {
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    stageId: row.stage_id,
-    title: row.title,
-    notes: row.notes,
-    status: row.status,
-    priority: row.priority,
-    dueDate: row.due_date,
-    scheduledFor: row.scheduled_for,
-    checklist: row.checklist ?? [],
-    files: normalizeFiles(row.files).map((file) => ({ ...file, url: attachmentPath(file.url) })),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    completedAt: row.completed_at,
-    order: row.order_index,
-    assignedTo: row.assigned_to,
-    assignedToName: row.assigned_to ? (nameById?.get(row.assigned_to) ?? "Unknown") : null,
-    why: row.why ?? "",
-    expectedOutcome: row.expected_outcome ?? "",
-    seoModule: row.seo_module ?? null,
-    keywordId: row.keyword_id,
-    pageId: row.page_id,
-    contentItemId: row.content_item_id,
-    backlinkEntryId: row.backlink_entry_id,
-    outreachProspectId: row.outreach_prospect_id,
-    isFallback: row.is_fallback ?? false,
-    fallbackTemplateKey: row.fallback_template_key ?? null,
-    waitingForAdmin: row.waiting_for_admin ?? false,
-  };
-}
-
-/** Builds the id -> display-name map `toTask` needs to resolve `assignedToName`. */
-async function taskNameLookup(): Promise<Map<string, string>> {
-  const members = await listTeamMembers();
-  return new Map(members.map((m) => [m.id, m.name || m.email]));
-}
-
-function toProject(row: ProjectRow, stages: Stage[]): Project {
+function toProject(row: ProjectRow): Project {
   return {
     id: row.id,
     name: row.name,
@@ -253,7 +146,6 @@ function toProject(row: ProjectRow, stages: Stage[]): Project {
     invoiceBankKey: row.invoice_bank_key ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    stages: [...stages].sort((a, b) => a.order - b.order),
   };
 }
 
@@ -304,31 +196,12 @@ function toCompletedTimestamp(dateKey: string | null): string {
   return `${dateKey || todayDateKey()}T12:00:00.000Z`;
 }
 
-function isChecklistComplete(checklist: ChecklistItem[]): boolean {
-  return checklist.every((item) => item.done);
-}
-
 async function touchProject(projectId: string): Promise<void> {
   const { error } = await getSupabase()
     .from("freelance_hq_projects")
     .update({ updated_at: nowIso() })
     .eq("id", projectId);
   if (error) throw error;
-}
-
-async function fetchStagesForProjects(projectIds: string[]): Promise<Map<string, Stage[]>> {
-  const map = new Map<string, Stage[]>();
-  if (projectIds.length === 0) return map;
-
-  const { data, error } = await getSupabase().from("freelance_hq_stages").select("*").in("project_id", projectIds);
-  if (error) throw error;
-
-  for (const row of (data ?? []) as StageRow[]) {
-    const list = map.get(row.project_id) ?? [];
-    list.push(toStage(row));
-    map.set(row.project_id, list);
-  }
-  return map;
 }
 
 
@@ -467,21 +340,21 @@ function toSeoWorkflowItem(row: SeoWorkflowItemRow): SeoWorkflowItem {
   };
 }
 
-const SEO_ASSIGNMENT_TITLE_PREFIX: Record<SeoAssignableModule, string> = {
-  gsc: "Google Search Console —",
-  gbp: "Google Business Profile —",
-  recurring_general: "Recurring SEO —",
-  technical_seo: "Technical SEO —",
-  website_pages: "Complete SEO checklist —",
-  full_website: "Full Website —",
-  social_media: "Social Media —",
-  local_listing: "Local Listing —",
-  blog_onsite: "Blog Onsite —",
-  web_2_0: "Web 2.0 —",
-  guest_blogging: "Guest Blogging —",
-  recurring: "Recurring SEO —",
-  reporting: "Reporting —",
-};
+async function memberNameLookup(): Promise<Map<string, string>> {
+  const members = await listTeamMembers();
+  return new Map(members.map((member) => [member.id, member.name || member.email]));
+}
+
+function normalizeFiles(value: unknown): StoredAttachment[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((file): file is StoredAttachment => Boolean(
+    file && typeof file === "object" &&
+    typeof (file as StoredAttachment).url === "string" &&
+    typeof (file as StoredAttachment).name === "string" &&
+    typeof (file as StoredAttachment).type === "string" &&
+    typeof (file as StoredAttachment).size === "number",
+  ));
+}
 
 export async function listSeoModuleAssignments(projectId: string): Promise<SeoModuleAssignment[]> {
   try {
@@ -518,23 +391,8 @@ export async function setSeoModuleAssignment(
   assignedTo: string | null,
 ): Promise<void> {
   const supabase = getSupabase();
-
   if (assignedTo) {
     await assertAssigneeMatchesProjectRole(projectId, assignedTo);
-    // The review-task trigger transfers its assignee immediately. End the old
-    // owner's session first so they are never left with an inaccessible timer.
-    if (module === "gsc" || module === "gbp") {
-      const {data:reviews,error:reviewError}=await supabase.from("freelance_hq_tasks").select("id,assigned_to").eq("project_id",projectId).like("fallback_template_key",`review:${module}:%`).neq("status","done");
-      if(reviewError) throw reviewError;
-      for(const review of reviews ?? []) {
-        if (!review.assigned_to || review.assigned_to === assignedTo) continue;
-        await closeOpenTimeEntriesForTask(review.id,nowIso(),"task_switched");
-        const {error:focusError}=await supabase.from("freelance_hq_task_focus").delete().eq("task_id",review.id);
-        if(focusError) throw focusError;
-      }
-    }
-
-
     const { error: assignmentError } = await supabase
       .from("freelance_hq_seo_module_assignments")
       .upsert(
@@ -567,41 +425,6 @@ export async function setSeoModuleAssignment(
     if (error) throw error;
   }
 
-  // Removing a review owner must also remove their current queue item.
-  if (!assignedTo && (module === "gsc" || module === "gbp")) {
-    const {data:reviews,error:reviewError}=await supabase.from("freelance_hq_tasks").select("id").eq("project_id",projectId).like("fallback_template_key",`review:${module}:%`).neq("status","done");
-    if(reviewError) throw reviewError;
-    for(const review of reviews ?? []) {
-      await closeOpenTimeEntriesForTask(review.id,nowIso(),"paused");
-      const {error:focusError}=await supabase.from("freelance_hq_task_focus").delete().eq("task_id",review.id);
-      if(focusError) throw focusError;
-      const {error:taskError}=await supabase.from("freelance_hq_tasks").update({assigned_to:null,updated_at:nowIso()}).eq("id",review.id);
-      if(taskError) throw taskError;
-    }
-  }
-
-  const taskOwner = assignedTo ?? null;
-
-  const items = (await listSeoWorkflowItems(projectId)).filter(item => seoAssignmentGroup(item) === module);
-  const {data: openTasks, error: openError} = await supabase.from("freelance_hq_tasks")
-    .select("id,title,fallback_template_key,waiting_for_admin").eq("project_id",projectId).neq("status","done");
-  if(openError) throw openError;
-  for(const task of openTasks ?? []) {
-    if (task.fallback_template_key?.startsWith("retired:")) continue;
-    const matches = module === "website_pages" || module === "reporting"
-      ? ((module === "website_pages" && task.fallback_template_key?.startsWith("workflow:website_pages:")) || task.title.startsWith(SEO_ASSIGNMENT_TITLE_PREFIX[module]))
-      : items.some(item => task.fallback_template_key?.startsWith(`workflow:${item.module}:${item.id}:`)
-        || task.title === `${SEO_ASSIGNMENT_TITLE_PREFIX[item.module]} ${item.title}`);
-    if(!matches || task.waiting_for_admin) continue;
-    const [{data:focus,error:focusError},{data:timers,error:timerError}] = await Promise.all([
-      supabase.from("freelance_hq_task_focus").select("state").eq("task_id",task.id).eq("state","active"),
-      supabase.from("freelance_hq_task_time_entries").select("id").eq("task_id",task.id).is("ended_at",null),
-    ]);
-    if(focusError) throw focusError; if(timerError) throw timerError;
-    if(focus?.length || timers?.length) continue;
-    const {error} = await supabase.from("freelance_hq_tasks").update({assigned_to:taskOwner,updated_at:nowIso()}).eq("id",task.id);
-    if(error) throw error;
-  }
 }
 
 export async function listSeoWorkflowItems(projectId: string): Promise<SeoWorkflowItem[]> {
@@ -803,27 +626,6 @@ export async function updatePageAuditCheck(
     .eq("check_key", checkKey);
   if (error) throw error;
 
-  const { data: linkedTasks, error: linkedError } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .select("id, checklist")
-    .neq("status", "done")
-    .eq("is_fallback", true)
-    .like("fallback_template_key", `workflow:website_pages:${pageId}:%`);
-  if (linkedError) throw linkedError;
-
-  const linkedItemId = `pageaudit:${pageId}:${periodMonth}:${checkKey}`;
-  for (const linked of (linkedTasks ?? []) as Array<{ id: string; checklist: ChecklistItem[] }>) {
-    const next = (linked.checklist ?? []).map((item) =>
-      item.id === linkedItemId
-        ? { ...item, done: status === "done" || status === "not_applicable" }
-        : item,
-    );
-    const { error: taskSyncError } = await getSupabase()
-      .from("freelance_hq_tasks")
-      .update({ checklist: next, updated_at: now })
-      .eq("id", linked.id);
-    if (taskSyncError) throw taskSyncError;
-  }
 }
 
 export async function getProjects(): Promise<Project[]> {
@@ -833,9 +635,7 @@ export async function getProjects(): Promise<Project[]> {
     .order("updated_at", { ascending: false });
   if (error) throw error;
 
-  const rows = (data ?? []) as ProjectRow[];
-  const stagesByProject = await fetchStagesForProjects(rows.map((r) => r.id));
-  return rows.map((row) => toProject(row, stagesByProject.get(row.id) ?? []));
+  return ((data ?? []) as ProjectRow[]).map(toProject);
 }
 
 export async function getProject(id: string): Promise<Project | null> {
@@ -843,14 +643,7 @@ export async function getProject(id: string): Promise<Project | null> {
   if (error) throw error;
   if (!data) return null;
 
-  const row = data as ProjectRow;
-  const { data: stageRows, error: stageError } = await getSupabase()
-    .from("freelance_hq_stages")
-    .select("*")
-    .eq("project_id", id);
-  if (stageError) throw stageError;
-
-  return toProject(row, ((stageRows ?? []) as StageRow[]).map(toStage));
+  return toProject(data as ProjectRow);
 }
 
 export async function getProjectsByIds(projectIds: string[]): Promise<Project[]> {
@@ -863,9 +656,7 @@ export async function getProjectsByIds(projectIds: string[]): Promise<Project[]>
     .in("id", ids);
   if (error) throw error;
 
-  const rows = (data ?? []) as ProjectRow[];
-  const stagesByProject = await fetchStagesForProjects(rows.map((row) => row.id));
-  return rows.map((row) => toProject(row, stagesByProject.get(row.id) ?? []));
+  return ((data ?? []) as ProjectRow[]).map(toProject);
 }
 
 export async function createProject(input: {
@@ -915,21 +706,7 @@ export async function createProject(input: {
     .single();
   if (error) throw error;
 
-  const row = data as ProjectRow;
-  // SEO projects use the fixed module set (Keywords/On-Page/Technical/
-  // Content/Off-Page/Reporting) instead of freeform stages — every other
-  // project type keeps seeding its template's stage list exactly as before.
-  const stageNames = input.type === "seo" ? [] : PROJECT_TEMPLATES[input.type].stages;
-  const { data: stageRows, error: stageError } =
-    stageNames.length > 0
-      ? await getSupabase()
-          .from("freelance_hq_stages")
-          .insert(stageNames.map((name, i) => ({ project_id: row.id, name, order_index: i })))
-          .select()
-      : { data: [], error: null };
-  if (stageError) throw stageError;
-
-  return toProject(row, ((stageRows ?? []) as StageRow[]).map(toStage));
+  return toProject(data as ProjectRow);
 }
 
 export async function updateProjectDetails(
@@ -1056,9 +833,7 @@ export async function getProjectsForClient(clientId: string): Promise<Project[]>
     .order("updated_at", { ascending: false });
   if (error) throw error;
 
-  const rows = (data ?? []) as ProjectRow[];
-  const stagesByProject = await fetchStagesForProjects(rows.map((r) => r.id));
-  return rows.map((row) => toProject(row, stagesByProject.get(row.id) ?? []));
+  return ((data ?? []) as ProjectRow[]).map(toProject);
 }
 
 export async function archiveProject(id: string, archived: boolean): Promise<void> {
@@ -1070,8 +845,8 @@ export async function archiveProject(id: string, archived: boolean): Promise<voi
 }
 
 /**
- * Permanently deletes a project (tasks, stages, payment plans, and team
- * assignments always go with it via foreign-key cascade). Payment history is
+ * Permanently deletes a project (payment plans and team assignments go with
+ * it via foreign-key cascade). Payment history is
  * the one exception: when keepFinancialData is true, its payments are
  * detached (project_id set to null) first so they survive the cascade and
  * keep counting toward Finance totals.
@@ -1086,2321 +861,6 @@ export async function deleteProject(id: string, keepFinancialData: boolean): Pro
   }
 
   const { error } = await getSupabase().from("freelance_hq_projects").delete().eq("id", id);
-  if (error) throw error;
-}
-
-export async function addStage(projectId: string, name: string): Promise<Stage | null> {
-  const { count, error: countError } = await getSupabase()
-    .from("freelance_hq_stages")
-    .select("*", { count: "exact", head: true })
-    .eq("project_id", projectId);
-  if (countError) throw countError;
-
-  const { data, error } = await getSupabase()
-    .from("freelance_hq_stages")
-    .insert({ project_id: projectId, name, order_index: count ?? 0 })
-    .select()
-    .single();
-  if (error) throw error;
-
-  await touchProject(projectId);
-  return toStage(data as StageRow);
-}
-
-export async function getTasksByProject(projectId: string): Promise<Task[]> {
-  const [{ data, error }, nameById] = await Promise.all([
-    getSupabase().from("freelance_hq_tasks").select("*").eq("project_id", projectId).order("order_index"),
-    taskNameLookup(),
-  ]);
-  if (error) throw error;
-  return ((data ?? []) as TaskRow[]).filter(row => !row.fallback_template_key?.startsWith("retired:")).map((row) => toTask(row, nameById));
-}
-
-export async function getOpenTasks(): Promise<Task[]> {
-  const [{ data, error }, nameById] = await Promise.all([
-    getSupabase().from("freelance_hq_tasks").select("*").neq("status", "done"),
-    taskNameLookup(),
-  ]);
-  if (error) throw error;
-
-  const tasks = ((data ?? []) as TaskRow[]).filter(row => !row.fallback_template_key?.startsWith("retired:")).map((row) => toTask(row, nameById));
-  return tasks.sort((a, b) => {
-    const aDate = a.dueDate ?? a.scheduledFor;
-    const bDate = b.dueDate ?? b.scheduledFor;
-    if (aDate && bDate && aDate !== bDate) return aDate < bDate ? -1 : 1;
-    if (aDate && !bDate) return -1;
-    if (!aDate && bDate) return 1;
-
-    const rank = (s: TaskStatus) => (s === "in_progress" ? 0 : 1);
-    if (rank(a.status) !== rank(b.status)) return rank(a.status) - rank(b.status);
-    const pr = { high: 0, medium: 1, low: 2 } as const;
-    if (pr[a.priority] !== pr[b.priority]) return pr[a.priority] - pr[b.priority];
-    return a.updatedAt < b.updatedAt ? 1 : -1;
-  });
-}
-
-export async function getCompletedTasks(): Promise<Task[]> {
-  const [{ data, error }, nameById] = await Promise.all([
-    getSupabase().from("freelance_hq_tasks").select("*").eq("status", "done"),
-    taskNameLookup(),
-  ]);
-  if (error) throw error;
-
-  return ((data ?? []) as TaskRow[])
-    .map((row) => toTask(row, nameById))
-    .sort((a, b) => ((a.completedAt ?? "") < (b.completedAt ?? "") ? 1 : -1));
-}
-
-export async function getRecentCompletedTasks(limit = 50): Promise<Task[]> {
-  const safeLimit = Math.max(1, Math.min(limit, 200));
-  const [{ data, error }, nameById] = await Promise.all([
-    getSupabase()
-      .from("freelance_hq_tasks")
-      .select("*")
-      .eq("status", "done")
-      .order("completed_at", { ascending: false, nullsFirst: false })
-      .limit(safeLimit),
-    taskNameLookup(),
-  ]);
-  if (error) throw error;
-  return ((data ?? []) as TaskRow[]).map((row) => toTask(row, nameById));
-}
-
-/**
- * Every task assigned to `userId`, regardless of status — the "My Tasks" page
- * buckets these itself (overdue / due today / upcoming / waiting review /
- * completed recently). Being the assignee is the access boundary here: if a
- * task is assigned to you, you see it, even for a project you're not formally
- * assigned to (an admin can hand anyone a task from the full team list).
- */
-export async function getMyTasks(userId: string): Promise<Task[]> {
-  const [{ data, error }, nameById, profile, assignedProjects] = await Promise.all([
-    getSupabase().from("freelance_hq_tasks").select("*").eq("assigned_to", userId),
-    taskNameLookup(),
-    getProfile(userId),
-    getAssignedProjectIds(userId),
-  ]);
-  if (error) throw error;
-  if (!profile) return [];
-  const allowed = new Set(assignedProjects);
-  return ((data ?? []) as TaskRow[])
-    .filter((row) => (profile.role === "admin" || allowed.has(row.project_id))
-      && !row.fallback_template_key?.startsWith("retired:"))
-    .map((row) => toTask(row, nameById));
-}
-
-interface IdleTaskTemplateRow {
-  template_key: string;
-  title: string;
-  notes: string;
-  why: string;
-  expected_outcome: string;
-  priority: TaskPriority;
-  seo_module: SeoModule;
-  order_index: number;
-  is_active: boolean;
-}
-
-interface IdleTaskClaimRow {
-  id: string;
-  project_id: string;
-  assigned_to: string;
-  template_key: string;
-  period_month: string;
-  task_id: string | null;
-}
-
-export async function getAllTaskFocusStates(): Promise<TaskFocusState[]> {
-  try {
-    const { data, error } = await getSupabase()
-      .from("freelance_hq_task_focus")
-      .select("*")
-      .order("updated_at", { ascending: false });
-    if (error) throw error;
-    return ((data ?? []) as TaskFocusRow[]).map(toTaskFocusState);
-  } catch (error) {
-    if (isMissingTableError(error)) return [];
-    throw error;
-  }
-}
-
-/**
- * Keeps the member productive without crowding normal work:
- * - normal assigned open tasks always win;
- * - an existing fallback stays available if there is no normal work;
- * - otherwise claim one monthly audit template from an assigned SEO project.
- */
-export async function ensureIdleSeoTaskForMember(userId: string): Promise<Task | null> {
-  const { data: profileRow, error: profileError } = await getSupabase()
-    .from("freelance_hq_profiles")
-    .select("job_role")
-    .eq("id", userId)
-    .maybeSingle();
-  if (profileError) throw profileError;
-  if ((profileRow as { job_role?: JobRole } | null)?.job_role !== "seo_expert") return null;
-
-  const today = todayDateKey();
-
-  // Admin/manual tasks due now always take priority. Future scheduled work does not
-  // block the automatic SEO queue before its date arrives.
-  const { data: normalRows, error: normalError } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .select("id, scheduled_for, due_date, fallback_template_key")
-    .eq("assigned_to", userId)
-    .neq("status", "done")
-    .eq("is_fallback", false)
-    .eq("waiting_for_admin", false);
-  if (normalError) throw normalError;
-
-  const hasActionableNormalTask = ((normalRows ?? []) as Array<{
-    id: string;
-    scheduled_for: string | null;
-    due_date: string | null;
-    fallback_template_key: string | null;
-  }>).some((row) => {
-    if (row.fallback_template_key?.startsWith("review:")) return false;
-    if (!row.scheduled_for && !row.due_date) return true;
-    if (row.scheduled_for && row.scheduled_for <= today) return true;
-    if (row.due_date && row.due_date <= today) return true;
-    return false;
-  });
-
-  if (hasActionableNormalTask) {
-    // Do not auto-pause or auto-close an active fallback task during a dashboard
-    // refresh. Work sessions must end only through an explicit action or a
-    // deliberate task switch, otherwise refreshes create fake 5-15 second logs.
-    return null;
-  }
-
-  // Resume an already-issued automatic task unless the member explicitly skipped it.
-  // Skipped tasks wait for one other completion, then surface again.
-  const { data: existingFallbackRows, error: existingFallbackError } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .select("*")
-    .eq("assigned_to", userId)
-    .neq("status", "done")
-    .eq("is_fallback", true)
-    .eq("waiting_for_admin", false)
-    .order("created_at", { ascending: true });
-  if (existingFallbackError) throw existingFallbackError;
-
-  const openWorkflowRefs = new Set<string>();
-  for (const row of (existingFallbackRows ?? []) as TaskRow[]) {
-    const parts = (row.fallback_template_key ?? "").split(":");
-    if (parts[0] === "workflow" && parts[1] && parts[2]) {
-      openWorkflowRefs.add(`${row.project_id}:${parts[1]}:${parts[2]}`);
-    }
-  }
-
-  for (const existingFallback of (existingFallbackRows ?? []) as TaskRow[]) {
-    const { data: focusRow, error: focusError } = await getSupabase()
-      .from("freelance_hq_task_focus")
-      .select("state,resume_after_completions,available_on,keep_pending,resume_at")
-      .eq("task_id", existingFallback.id)
-      .eq("user_id", userId)
-      .maybeSingle();
-    if (focusError && !isMissingTableError(focusError)) throw focusError;
-
-    // Review cycles have their own persistent tasks; they must not stop daily workflow rotation.
-    if (existingFallback.fallback_template_key?.startsWith("review:")) continue;
-    const templateParts = (existingFallback.fallback_template_key ?? "").split(":");
-    const taskDate = templateParts.length > 0 ? templateParts[templateParts.length - 1] ?? null : null;
-    const isPausedUnavailable =
-      focusRow?.state === "paused" &&
-      (focusRow.keep_pending === true || Boolean(focusRow.available_on && focusRow.available_on > today) || Boolean(focusRow.resume_at && Date.parse(focusRow.resume_at) > Date.now()));
-    if (isPausedUnavailable) continue;
-
-    // Older unfinished workflow tasks are carryovers. Keep them in the member's
-    // queue, but do not let them block creation of today's new workflow task.
-    if (taskDate && taskDate < today) continue;
-
-    if (existingFallback.fallback_template_key?.startsWith("workflow:website_pages:")) {
-      const [, , pageId] = existingFallback.fallback_template_key.split(":");
-      if (pageId) {
-        const periodMonth = new Date().toISOString().slice(0, 7);
-        const checks = (await listPageAuditChecks(existingFallback.project_id, periodMonth))
-          .filter((check) => check.pageId === pageId);
-        const syncedChecklist = checks.map((check) => ({
-          id: `pageaudit:${pageId}:${periodMonth}:${check.checkKey}`,
-          text: check.label,
-          done: check.status === "done" || check.status === "not_applicable",
-        }));
-        const { error: syncError } = await getSupabase()
-          .from("freelance_hq_tasks")
-          .update({ checklist: syncedChecklist, updated_at: nowIso() })
-          .eq("id", existingFallback.id);
-        if (syncError) throw syncError;
-        existingFallback.checklist = syncedChecklist;
-      }
-    }
-
-    return toTask(existingFallback, await taskNameLookup());
-  }
-
-  const assignedProjectIds = await getAssignedProjectIds(userId);
-  if (assignedProjectIds.length === 0) return null;
-
-  const { data: projectRows, error: projectError } = await getSupabase()
-    .from("freelance_hq_projects")
-    .select("id, name")
-    .in("id", assignedProjectIds)
-    .eq("type", "seo")
-    .eq("archived", false)
-    .order("name");
-  if (projectError) throw projectError;
-  const projects = (projectRows ?? []) as Array<{ id: string; name: string }>;
-  if (projects.length === 0) return null;
-
-  const { data: moduleAssignmentRows, error: moduleAssignmentError } = await getSupabase()
-    .from("freelance_hq_seo_module_assignments")
-    .select("project_id,module,assigned_to")
-    .in("project_id", projects.map((project) => project.id));
-  if (moduleAssignmentError && !isMissingTableError(moduleAssignmentError)) throw moduleAssignmentError;
-  const moduleOwnerByKey = new Map(
-    ((moduleAssignmentRows ?? []) as Array<{ project_id: string; module: SeoAssignableModule; assigned_to: string }>)
-      .map((row) => [`${row.project_id}:${row.module}`, row.assigned_to]),
-  );
-
-  const { data: todaysRows, error: todaysError } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .select("project_id, fallback_template_key")
-    .eq("assigned_to", userId)
-    .eq("is_fallback", true)
-    .like("fallback_template_key", `workflow:%:${today}`);
-  if (todaysError) throw todaysError;
-
-  const claimedToday = new Set<string>();
-  for (const row of (todaysRows ?? []) as Array<{ project_id: string; fallback_template_key: string | null }>) {
-    const parts = (row.fallback_template_key ?? "").split(":");
-    if (parts[0] === "workflow" && parts[1]) claimedToday.add(`${row.project_id}:${parts[1]}`);
-  }
-
-  const month = new Date().toISOString().slice(0, 7);
-  const moduleOrder = [
-    "website_pages",
-    "full_website",
-    "social_media",
-    "local_listing",
-    "blog_onsite",
-    "web_2_0",
-    "guest_blogging",
-    "recurring",
-  ] as const;
-
-  for (const workflowModule of moduleOrder) {
-    for (const project of projects) {
-      const moduleOwner = moduleOwnerByKey.get(`${project.id}:${workflowModule}`);
-      const hasSavedPlan = Array.from(moduleOwnerByKey.keys()).some(key => key.startsWith(`${project.id}:`));
-      if (workflowModule === "website_pages" && (hasSavedPlan ? moduleOwner !== userId : Boolean(moduleOwner && moduleOwner !== userId))) continue;
-      if (claimedToday.has(`${project.id}:${workflowModule}`)) continue;
-
-      if (workflowModule === "website_pages") {
-        const [pages, pageChecks] = await Promise.all([
-          listProjectPages(project.id),
-          listPageAuditChecks(project.id, month),
-        ]);
-
-        const checksByPage = new Map<string, PageAuditCheck[]>();
-        for (const check of pageChecks) {
-          const list = checksByPage.get(check.pageId) ?? [];
-          list.push(check);
-          checksByPage.set(check.pageId, list);
-        }
-
-        const page = pages.find((candidate) => {
-          if (openWorkflowRefs.has(`${project.id}:website_pages:${candidate.id}`)) return false;
-          const checks = checksByPage.get(candidate.id) ?? [];
-          return checks.length === 0 || checks.some((check) => check.status !== "done" && check.status !== "not_applicable");
-        });
-        if (!page) continue;
-
-        const pageChecklist = checksByPage.get(page.id) ?? [];
-        return createTask({
-          projectId: project.id,
-          stageId: null,
-          title: `Website Pages — ${page.name}`,
-          notes: `Work through the page-level On-Page and Technical SEO checklist for ${page.name}.`,
-          priority: "medium",
-          assignedTo: userId,
-          seoModule: "on_page",
-          checklist: pageChecklist.map((check) => ({
-            id: `pageaudit:${page.id}:${month}:${check.checkKey}`,
-            text: check.label,
-            done: check.status === "done" || check.status === "not_applicable",
-          })),
-          why: "This is the next unfinished page in the project's rotating SEO workflow.",
-          expectedOutcome: "All page checklist items are completed and verified.",
-          isFallback: true,
-          fallbackTemplateKey: `workflow:website_pages:${page.id}:tabplan-v2:${today}`,
-        });
-      }
-
-      const items = (await listSeoWorkflowItems(project.id))
-        .filter((item) => {
-          if (item.module !== workflowModule) return false;
-          const owners = new Map(Array.from(moduleOwnerByKey.entries()).filter(([key]) => key.startsWith(`${project.id}:`)).map(([key,value]) => [key.slice(project.id.length+1),value]));
-          const group = seoAssignmentGroup(item);
-          // Structured cycles replace the legacy GSC/GBP automatic items.
-          if (group === "gsc" || group === "gbp") return false;
-          if (item.itemKey.startsWith("demo_") || /\bdemo\b/i.test(item.title)) return false;
-          if (owners.size > 0 && !owners.has(group)) return false;
-          const owner = seoItemOwner(item, owners);
-          if (owner && owner !== userId) return false;
-          if (openWorkflowRefs.has(`${project.id}:${workflowModule}:${item.id}`)) return false;
-          if (workflowModule !== "recurring") return item.status !== "done";
-          if (!item.completedAt) return true;
-          const last = new Date(item.completedAt);
-          const now = new Date();
-          const cadence = item.details.cadence ?? "monthly";
-          if (cadence === "weekly") {
-            return now.getTime() - last.getTime() >= 7 * 24 * 60 * 60 * 1000;
-          }
-          return now.getUTCFullYear() !== last.getUTCFullYear() || now.getUTCMonth() !== last.getUTCMonth();
-        })
-        .sort((a, b) => a.sortOrder - b.sortOrder);
-      const item = items[0];
-      if (!item) continue;
-
-      const moduleLabel: Record<SeoWorkflowModule, string> = {
-        full_website: "Full Website",
-        social_media: "Social Media",
-        local_listing: "Local Listing",
-        blog_onsite: "Blog Onsite",
-        web_2_0: "Web 2.0",
-        guest_blogging: "Guest Blogging",
-        recurring: "Recurring SEO",
-      };
-      const seoModule: SeoModule =
-        workflowModule === "full_website" || workflowModule === "recurring"
-          ? "technical"
-          : workflowModule === "blog_onsite"
-            ? "content"
-            : "off_page";
-      const assignmentLabel = seoAssignmentGroup(item) === "technical_seo" ? "Technical SEO" : moduleLabel[workflowModule];
-      const steps = item.details.steps ?? [`Complete ${item.title} for this project`];
-
-      return createTask({
-        projectId: project.id,
-        stageId: null,
-        title: `${assignmentLabel} — ${item.title}`,
-        notes: item.url ? `Platform/site: ${item.url}` : "",
-        priority: "medium",
-        assignedTo: userId,
-        seoModule,
-        checklist: steps.map((step) => ({ id: randomUUID(), text: step, done: false })),
-        why: `This is the next ${moduleLabel[workflowModule]} item in the daily project rotation.`,
-        expectedOutcome: `${item.title} is completed and recorded for this project.`,
-        isFallback: true,
-        fallbackTemplateKey: `workflow:${workflowModule}:${item.id}:tabplan-v2:${today}`,
-      });
-    }
-  }
-
-  return null;
-}
-
-interface TaskFocusRow {
-  task_id: string;
-  user_id: string;
-  state: "active" | "paused";
-  started_at: string | null;
-  paused_at: string | null;
-  resume_after_completions: number;
-  skip_reason: import("./types").TaskSkipReason | null;
-  available_on: string | null;
-  keep_pending: boolean;
-  resume_at?: string | null;
-  updated_at: string;
-}
-
-function toTaskFocusState(row: TaskFocusRow): TaskFocusState {
-  return {
-    taskId: row.task_id,
-    userId: row.user_id,
-    state: row.state,
-    startedAt: row.started_at,
-    pausedAt: row.paused_at,
-    resumeAfterCompletions: row.resume_after_completions ?? 0,
-    skipReason: row.skip_reason ?? null,
-    availableOn: row.available_on ?? null,
-    keepPending: row.keep_pending ?? false,
-    resumeAt: row.resume_at ?? null,
-    updatedAt: row.updated_at,
-  };
-}
-
-export async function getTaskFocusStates(userId: string): Promise<TaskFocusState[]> {
-  try {
-    const { data, error } = await getSupabase()
-      .from("freelance_hq_task_focus")
-      .select("*")
-      .eq("user_id", userId)
-      .order("updated_at", { ascending: false });
-    if (error) throw error;
-    return ((data ?? []) as TaskFocusRow[]).map(toTaskFocusState);
-  } catch (error) {
-    // Keep the member dashboard usable before migration 064 is applied.
-    if (isMissingTableError(error)) return [];
-    throw error;
-  }
-}
-
-interface MemberPresenceRow {
-  user_id: string;
-  last_seen_at: string;
-  last_active_at: string;
-}
-
-function toMemberPresence(row: MemberPresenceRow): MemberPresence {
-  return {
-    userId: row.user_id,
-    lastSeenAt: row.last_seen_at,
-    lastActiveAt: row.last_active_at,
-  };
-}
-
-export async function upsertMemberPresence(userId: string, active: boolean): Promise<void> {
-  const now = nowIso();
-  const payload: Record<string, string> = {
-    user_id: userId,
-    last_seen_at: now,
-    updated_at: now,
-  };
-  if (active) payload.last_active_at = now;
-
-  const { error } = await getSupabase()
-    .from("freelance_hq_member_presence")
-    .upsert(payload, { onConflict: "user_id" });
-  if (error && !isMissingTableError(error)) throw error;
-}
-
-export async function listMemberPresence(): Promise<MemberPresence[]> {
-  try {
-    const { data, error } = await getSupabase()
-      .from("freelance_hq_member_presence")
-      .select("user_id,last_seen_at,last_active_at")
-      .order("last_seen_at", { ascending: false });
-    if (error) throw error;
-    return ((data ?? []) as MemberPresenceRow[]).map(toMemberPresence);
-  } catch (error) {
-    if (isMissingTableError(error)) return [];
-    throw error;
-  }
-}
-
-interface TaskTimeEntryRow {
-  id: string;
-  task_id: string;
-  project_id: string;
-  user_id: string;
-  started_at: string;
-  ended_at: string | null;
-  duration_seconds: number;
-  stop_reason: TaskTimeStopReason | null;
-  stop_detail: string | null;
-  created_at: string;
-}
-
-function toTaskTimeEntry(row: TaskTimeEntryRow): TaskTimeEntry {
-  return {
-    id: row.id,
-    taskId: row.task_id,
-    projectId: row.project_id,
-    userId: row.user_id,
-    startedAt: row.started_at,
-    endedAt: row.ended_at,
-    durationSeconds: row.duration_seconds ?? 0,
-    stopReason: row.stop_reason ?? null,
-    stopDetail: row.stop_detail ?? null,
-    createdAt: row.created_at,
-  };
-}
-
-async function closeOpenTimeEntries(
-  userId: string,
-  endedAt: string,
-  stopReason: TaskTimeStopReason,
-  stopDetail: string | null = null,
-): Promise<void> {
-  try {
-    const { data, error } = await getSupabase()
-      .from("freelance_hq_task_time_entries")
-      .select("id, started_at")
-      .eq("user_id", userId)
-      .is("ended_at", null);
-    if (error) throw error;
-
-    for (const row of (data ?? []) as Array<{ id: string; started_at: string }>) {
-      const seconds = Math.max(
-        0,
-        Math.floor((new Date(endedAt).getTime() - new Date(row.started_at).getTime()) / 1000),
-      );
-      const { error: updateError } = await getSupabase()
-        .from("freelance_hq_task_time_entries")
-        .update({
-          ended_at: endedAt,
-          duration_seconds: seconds,
-          stop_reason: stopReason,
-          stop_detail: stopDetail,
-        })
-        .eq("id", row.id)
-        .is("ended_at", null);
-      if (updateError) throw updateError;
-    }
-  } catch (error) {
-    if (!isMissingTableError(error)) throw error;
-  }
-}
-
-async function startTaskTimeEntry(taskId: string, projectId: string, userId: string, startedAt: string): Promise<void> {
-  try {
-    await closeOpenTimeEntries(userId, startedAt, "task_switched", "Started another task");
-    const { error } = await getSupabase().from("freelance_hq_task_time_entries").insert({
-      task_id: taskId,
-      project_id: projectId,
-      user_id: userId,
-      started_at: startedAt,
-      duration_seconds: 0,
-    });
-    if (error) throw error;
-  } catch (error) {
-    if (!isMissingTableError(error)) throw error;
-  }
-}
-
-async function closeOpenTimeEntriesForTask(
-  taskId: string,
-  endedAt: string,
-  stopReason: TaskTimeStopReason,
-  stopDetail: string | null = null,
-  userId?: string,
-): Promise<void> {
-  try {
-    let query = getSupabase()
-      .from("freelance_hq_task_time_entries")
-      .select("id, started_at")
-      .eq("task_id", taskId)
-      .is("ended_at", null);
-    if (userId) query = query.eq("user_id", userId);
-    const { data, error } = await query;
-    if (error) throw error;
-
-    for (const row of (data ?? []) as Array<{ id: string; started_at: string }>) {
-      const seconds = Math.max(
-        0,
-        Math.floor((new Date(endedAt).getTime() - new Date(row.started_at).getTime()) / 1000),
-      );
-      const { error: updateError } = await getSupabase()
-        .from("freelance_hq_task_time_entries")
-        .update({
-          ended_at: endedAt,
-          duration_seconds: seconds,
-          stop_reason: stopReason,
-          stop_detail: stopDetail,
-        })
-        .eq("id", row.id)
-        .is("ended_at", null);
-      if (updateError) throw updateError;
-    }
-  } catch (error) {
-    if (!isMissingTableError(error)) throw error;
-  }
-}
-
-/** Closed-session totals only. The member UI adds the live active session from TaskFocusState.startedAt. */
-export async function getTaskTimeTotals(userId: string, taskIds: string[]): Promise<Record<string, number>> {
-  if (taskIds.length === 0) return {};
-  try {
-    const { data, error } = await getSupabase()
-      .from("freelance_hq_task_time_entries")
-      .select("task_id, duration_seconds, ended_at")
-      .eq("user_id", userId)
-      .in("task_id", Array.from(new Set(taskIds)))
-      .not("ended_at", "is", null);
-    if (error) throw error;
-
-    const totals: Record<string, number> = {};
-    for (const row of (data ?? []) as Array<{ task_id: string; duration_seconds: number; ended_at: string | null }>) {
-      totals[row.task_id] = (totals[row.task_id] ?? 0) + (row.duration_seconds ?? 0);
-    }
-    return totals;
-  } catch (error) {
-    if (isMissingTableError(error)) return {};
-    throw error;
-  }
-}
-
-export async function listTaskTimeEntries(): Promise<TaskTimeEntry[]> {
-  try {
-    const { data, error } = await getSupabase()
-      .from("freelance_hq_task_time_entries")
-      .select("*")
-      .order("started_at", { ascending: false })
-      .limit(10000);
-    if (error) throw error;
-    return ((data ?? []) as TaskTimeEntryRow[]).map(toTaskTimeEntry);
-  } catch (error) {
-    if (isMissingTableError(error)) return [];
-    throw error;
-  }
-}
-
-export async function getAdminTimeTrackingEntries(): Promise<AdminTimeTrackingEntry[]> {
-  const entries = await listTaskTimeEntries();
-  if (entries.length === 0) return [];
-
-  const taskIds = Array.from(new Set(entries.map((entry) => entry.taskId)));
-  const projectIds = Array.from(new Set(entries.map((entry) => entry.projectId)));
-  const userIds = Array.from(new Set(entries.map((entry) => entry.userId)));
-
-  const [{ data: taskRows, error: taskError }, projects, members] = await Promise.all([
-    getSupabase()
-      .from("freelance_hq_tasks")
-      .select("id, title, status, completed_at")
-      .in("id", taskIds),
-    getProjectsByIds(projectIds),
-    listTeamMembers(),
-  ]);
-  if (taskError) throw taskError;
-
-  const tasks = new Map(
-    ((taskRows ?? []) as Array<{ id: string; title: string; status: TaskStatus; completed_at: string | null }>).map((row) => [
-      row.id,
-      row,
-    ]),
-  );
-  const projectById = new Map(projects.map((project) => [project.id, project]));
-  const memberById = new Map(members.filter((member) => userIds.includes(member.id)).map((member) => [member.id, member]));
-
-  return entries
-    .map((entry) => {
-      const task = tasks.get(entry.taskId);
-      if (!task) return null;
-      const project = projectById.get(entry.projectId);
-      const member = memberById.get(entry.userId);
-      const enriched: AdminTimeTrackingEntry = {
-        ...entry,
-        taskTitle: task.title,
-        taskStatus: task.status,
-        projectName: project?.name ?? "Unknown project",
-        userName: member?.name || member?.email || "Unknown member",
-        completedAt: task.completed_at,
-      };
-      return enriched;
-    })
-    .filter((entry): entry is AdminTimeTrackingEntry => entry !== null);
-}
-
-export async function getAdminTaskTimeSummaries(): Promise<TaskTimeSummary[]> {
-  const entries = await listTaskTimeEntries();
-  if (entries.length === 0) return [];
-
-  const taskIds = Array.from(new Set(entries.map((entry) => entry.taskId)));
-  const projectIds = Array.from(new Set(entries.map((entry) => entry.projectId)));
-  const userIds = Array.from(new Set(entries.map((entry) => entry.userId)));
-
-  const [{ data: taskRows, error: taskError }, projects, members] = await Promise.all([
-    getSupabase()
-      .from("freelance_hq_tasks")
-      .select("id, title, status, completed_at")
-      .in("id", taskIds),
-    getProjectsByIds(projectIds),
-    listTeamMembers(),
-  ]);
-  if (taskError) throw taskError;
-
-  const tasks = new Map(
-    ((taskRows ?? []) as Array<{ id: string; title: string; status: TaskStatus; completed_at: string | null }>).map((row) => [
-      row.id,
-      row,
-    ]),
-  );
-  const projectById = new Map(projects.map((project) => [project.id, project]));
-  const memberById = new Map(members.filter((member) => userIds.includes(member.id)).map((member) => [member.id, member]));
-  const now = Date.now();
-  const grouped = new Map<string, TaskTimeSummary>();
-
-  for (const entry of entries) {
-    const task = tasks.get(entry.taskId);
-    if (!task) continue;
-    const project = projectById.get(entry.projectId);
-    const member = memberById.get(entry.userId);
-    const key = `${entry.taskId}:${entry.userId}`;
-    const activeSeconds = entry.endedAt
-      ? 0
-      : Math.max(0, Math.floor((now - new Date(entry.startedAt).getTime()) / 1000));
-    const seconds = (entry.durationSeconds ?? 0) + activeSeconds;
-    const previous = grouped.get(key);
-
-    if (!previous) {
-      grouped.set(key, {
-        taskId: entry.taskId,
-        projectId: entry.projectId,
-        taskTitle: task.title,
-        taskStatus: task.status,
-        userId: entry.userId,
-        userName: member?.name || member?.email || "Unknown member",
-        projectName: project?.name ?? "Unknown project",
-        totalSeconds: seconds,
-        sessionCount: 1,
-        isActive: !entry.endedAt,
-        activeStartedAt: entry.endedAt ? null : entry.startedAt,
-        lastActivityAt: entry.endedAt ?? entry.startedAt,
-        completedAt: task.completed_at,
-      });
-      continue;
-    }
-
-    previous.totalSeconds += seconds;
-    previous.sessionCount += 1;
-    if (!entry.endedAt) {
-      previous.isActive = true;
-      previous.activeStartedAt = entry.startedAt;
-    }
-    const activityAt = entry.endedAt ?? entry.startedAt;
-    if (activityAt > previous.lastActivityAt) previous.lastActivityAt = activityAt;
-  }
-
-  return Array.from(grouped.values()).sort((a, b) => (a.lastActivityAt < b.lastActivityAt ? 1 : -1));
-}
-
-async function requireAssignedTask(taskId: string, userId: string): Promise<{
-  projectId: string;
-  checklist: ChecklistItem[];
-  status: TaskStatus;
-  isFallback: boolean;
-  fallbackTemplateKey: string | null;
-  waitingForAdmin: boolean;
-}> {
-  const { data, error } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .select("project_id, assigned_to, checklist, status, is_fallback, fallback_template_key, waiting_for_admin")
-    .eq("id", taskId)
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) throw new Error("Task not found.");
-
-  const row = data as {
-    project_id: string;
-    assigned_to: string | null;
-    checklist: ChecklistItem[];
-    status: TaskStatus;
-    is_fallback: boolean;
-    fallback_template_key: string | null;
-    waiting_for_admin: boolean;
-  };
-  if (row.assigned_to !== userId) throw new Error("This task is not assigned to you.");
-  const profile = await getProfile(userId);
-  if (!profile || (profile.role !== "admin" && !await isProjectAssignedToUser(row.project_id, userId))) {
-    throw new Error("You don't have access to this project.");
-  }
-
-  return {
-    projectId: row.project_id,
-    checklist: row.checklist ?? [],
-    status: row.status,
-    isFallback: row.is_fallback ?? false,
-    fallbackTemplateKey: row.fallback_template_key ?? null,
-    waitingForAdmin: row.waiting_for_admin ?? false,
-  };
-}
-
-async function decrementPausedResumeCounters(userId: string): Promise<void> {
-  try {
-    const { data, error } = await getSupabase()
-      .from("freelance_hq_task_focus")
-      .select("task_id, resume_after_completions")
-      .eq("user_id", userId)
-      .eq("state", "paused")
-      .gt("resume_after_completions", 0);
-    if (error) throw error;
-
-    for (const row of (data ?? []) as Array<{ task_id: string; resume_after_completions: number }>) {
-      const next = Math.max(0, (row.resume_after_completions ?? 0) - 1);
-      const { error: updateError } = await getSupabase()
-        .from("freelance_hq_task_focus")
-        .update({ resume_after_completions: next, updated_at: nowIso() })
-        .eq("task_id", row.task_id)
-        .eq("user_id", userId);
-      if (updateError) throw updateError;
-    }
-  } catch (error) {
-    if (!isMissingTableError(error)) throw error;
-  }
-}
-
-export async function startTaskFocus(taskId: string, userId: string): Promise<void> {
-  const task = await requireAssignedTask(taskId, userId);
-  if (task.status === "done") return;
-
-  const now = nowIso();
-  if (task.waitingForAdmin) {
-    // Only the assigned member may recall their request; leave its history intact.
-    const { error } = await getSupabase().from("freelance_hq_admin_work_items")
-      .update({ status: "done", completed_at: now, updated_at: now,
-        details: "Member resumed this task; admin action is no longer requested." })
-      .eq("team_task_id", taskId).eq("sent_by", userId)
-      .eq("source", "team_request").eq("status", "pending");
-    if (error) throw error;
-    const { error: releaseError } = await getSupabase().from("freelance_hq_tasks")
-      .update({ waiting_for_admin: false, updated_at: now })
-      .eq("id", taskId).eq("assigned_to", userId);
-    if (releaseError) throw releaseError;
-  }
-  try {
-    const { data: activeRows, error: activeError } = await getSupabase()
-      .from("freelance_hq_task_focus")
-      .select("task_id, started_at")
-      .eq("user_id", userId)
-      .eq("state", "active");
-    if (activeError) throw activeError;
-
-    const activeFocusRows = (activeRows ?? []) as Array<{ task_id: string; started_at: string | null }>;
-    const activeIds = activeFocusRows.map((row) => row.task_id);
-    const alreadyActive = activeIds.includes(taskId);
-    const otherActiveIds = activeIds.filter((id) => id !== taskId);
-
-    if (otherActiveIds.length > 0) {
-      const { error: pauseError } = await getSupabase()
-        .from("freelance_hq_task_focus")
-        .update({
-          state: "paused",
-          paused_at: now,
-          resume_after_completions: 0,
-          skip_reason: null,
-          available_on: null,
-          resume_at: null,
-          keep_pending: false,
-          updated_at: now,
-        })
-        .eq("user_id", userId)
-        .in("task_id", otherActiveIds);
-      if (pauseError) throw pauseError;
-    }
-
-    if (!alreadyActive) {
-      const { error: focusError } = await getSupabase()
-        .from("freelance_hq_task_focus")
-        .upsert(
-          {
-            task_id: taskId,
-            user_id: userId,
-            state: "active",
-            started_at: now,
-            paused_at: null,
-            resume_after_completions: 0,
-            skip_reason: null,
-            resume_at: null,
-            available_on: null,
-            keep_pending: false,
-            updated_at: now,
-          },
-          { onConflict: "task_id" },
-        );
-      if (focusError) throw focusError;
-
-      await startTaskTimeEntry(taskId, task.projectId, userId, now);
-    } else {
-      const { data: openTimer, error: openTimerError } = await getSupabase()
-        .from("freelance_hq_task_time_entries")
-        .select("id")
-        .eq("user_id", userId)
-        .eq("task_id", taskId)
-        .is("ended_at", null)
-        .maybeSingle();
-      if (openTimerError && !isMissingTableError(openTimerError)) throw openTimerError;
-      if (!openTimer && !isMissingTableError(openTimerError)) {
-        await startTaskTimeEntry(taskId, task.projectId, userId, now);
-      }
-    }
-  } catch (error) {
-    if (!isMissingTableError(error)) throw error;
-  }
-
-  const { error: taskError } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .update({ status: "in_progress", updated_at: now })
-    .eq("id", taskId)
-    .eq("assigned_to", userId);
-  if (taskError) throw taskError;
-
-  await touchProject(task.projectId);
-}
-
-export async function pauseTaskFocus(taskId: string, userId: string): Promise<void> {
-  const task = await requireAssignedTask(taskId, userId);
-  if (task.status === "done") return;
-
-  const now = nowIso();
-  try {
-    const { error } = await getSupabase()
-      .from("freelance_hq_task_focus")
-      .upsert(
-        {
-          task_id: taskId,
-          user_id: userId,
-          state: "paused",
-          skip_reason: null,
-          started_at: now,
-          paused_at: now,
-          resume_after_completions: 0,
-          available_on: null,
-          resume_at: null,
-          keep_pending: false,
-          updated_at: now,
-        },
-        { onConflict: "task_id" },
-      );
-    if (error) throw error;
-  } catch (error) {
-    if (!isMissingTableError(error)) throw error;
-  }
-
-  await closeOpenTimeEntries(userId, now, "paused");
-
-  const { error: taskError } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .update({ status: "in_progress", updated_at: now })
-    .eq("id", taskId)
-    .eq("assigned_to", userId);
-  if (taskError) throw taskError;
-
-  await touchProject(task.projectId);
-}
-
-export async function skipTaskFocus(
-  taskId: string,
-  userId: string,
-  reason: import("./types").TaskSkipReason,
-): Promise<void> {
-  const task = await requireAssignedTask(taskId, userId);
-  if (task.status === "done") return;
-
-  const now = nowIso();
-  const { error } = await getSupabase()
-    .from("freelance_hq_task_focus")
-    .upsert(
-      {
-        task_id: taskId,
-        user_id: userId,
-        state: "paused",
-        started_at: now,
-        paused_at: now,
-        resume_after_completions: 0,
-        skip_reason: reason,
-        resume_at: null,
-        available_on: businessTomorrowMorningIso().slice(0, 10),
-        keep_pending: false,
-        updated_at: now,
-      },
-      { onConflict: "task_id" },
-    );
-  if (error && !isMissingTableError(error)) throw error;
-
-  await closeOpenTimeEntries(userId, now, "skipped", reason);
-  const { error: taskError } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .update({ status: "in_progress", updated_at: now })
-    .eq("id", taskId)
-    .eq("assigned_to", userId);
-  if (taskError) throw taskError;
-  await touchProject(task.projectId);
-}
-
-export async function setPausedTaskPendingMode(
-  taskId: string,
-  userId: string,
-  mode: "tomorrow" | "30m" | "1h",
-): Promise<void> {
-  if (!["tomorrow", "30m", "1h"].includes(mode)) throw new Error("Invalid return schedule.");
-  const task = await requireAssignedTask(taskId, userId);
-  if (task.status === "done") return;
-
-  const now = nowIso();
-  const update = {
-    state: "paused" as const, paused_at: now, keep_pending: false,
-    resume_after_completions: 0,
-    available_on: mode === "tomorrow" ? businessTomorrowMorningIso().slice(0, 10) : null,
-    resume_at: mode === "tomorrow" ? null : new Date(Date.now() + (mode === "30m" ? 30 : 60) * 60000).toISOString(),
-    updated_at: now,
-  };
-
-  const { error } = await getSupabase()
-    .from("freelance_hq_task_focus")
-    .upsert({ ...update, task_id: taskId, user_id: userId, started_at: now }, { onConflict: "task_id" });
-  if (error && !isMissingTableError(error)) throw error;
-
-  await closeOpenTimeEntriesForTask(taskId, now, "paused", mode, userId);
-  await touchProject(task.projectId);
-}
-
-export async function updateAssignedTaskBasics(
-  taskId: string,
-  userId: string,
-  patch: {
-    priority: TaskPriority;
-    dueDate: string | null;
-    notes: string;
-    requirements: string;
-    promptSteps: string;
-  },
-): Promise<void> {
-  const task = await requireAssignedTask(taskId, userId);
-  const { error } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .update({
-      priority: patch.priority,
-      due_date: patch.dueDate,
-      notes: patch.notes,
-      why: patch.requirements,
-      expected_outcome: patch.promptSteps,
-      updated_at: nowIso(),
-    })
-    .eq("id", taskId)
-    .eq("assigned_to", userId);
-  if (error) throw error;
-  await touchProject(task.projectId);
-}
-
-export async function completeTaskFromFocus(taskId: string, userId: string): Promise<void> {
-  const task = await requireAssignedTask(taskId, userId);
-  if (task.status === "done") return;
-  if (task.fallbackTemplateKey?.startsWith("review:")) throw new Error("Complete and save the review in its project tab. The task closes automatically.");
-
-  const now = nowIso();
-  if (!isChecklistComplete(task.checklist)) {
-    throw new Error("Complete all required checklist items before marking this task done.");
-  }
-
-  const { error } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .update({
-      status: "done",
-      checklist: task.checklist,
-      completed_at: now,
-      scheduled_for: null,
-      updated_at: now,
-    })
-    .eq("id", taskId)
-    .eq("assigned_to", userId);
-  if (error) throw error;
-
-  await closeOpenTimeEntriesForTask(taskId, now, "completed");
-
-  try {
-    const { error: focusError } = await getSupabase()
-      .from("freelance_hq_task_focus")
-      .delete()
-      .eq("task_id", taskId)
-      .eq("user_id", userId);
-    if (focusError) throw focusError;
-  } catch (focusError) {
-    if (!isMissingTableError(focusError)) throw focusError;
-  }
-
-  if (task.isFallback && task.fallbackTemplateKey?.startsWith("workflow:")) {
-    const [, module, refId] = task.fallbackTemplateKey.split(":");
-    if (module === "website_pages" && refId) {
-      const periodMonth = new Date().toISOString().slice(0, 7);
-      const { error: pageSyncError } = await getSupabase()
-        .from("freelance_hq_page_audit_checks")
-        .update({
-          status: "done",
-          checked_at: now,
-          checked_by: userId,
-          updated_at: now,
-        })
-        .eq("page_id", refId)
-        .eq("period_month", periodMonth)
-        .neq("status", "not_applicable");
-      if (pageSyncError) throw pageSyncError;
-    } else if (refId) {
-      const recurring = module === "recurring";
-      const { error: workflowSyncError } = await getSupabase()
-        .from("freelance_hq_seo_workflow_items")
-        .update({ status: recurring ? "pending" : "done", completed_at: now, updated_at: now })
-        .eq("id", refId)
-        .eq("project_id", task.projectId);
-      if (workflowSyncError && !isMissingTableError(workflowSyncError)) throw workflowSyncError;
-    }
-  }
-
-  await decrementPausedResumeCounters(userId);
-  await touchProject(task.projectId);
-}
-
-export async function completeTasksFromFocus(taskIds: string[], userId: string): Promise<void> {
-  for (const taskId of Array.from(new Set(taskIds)).slice(0, 25)) {
-    await completeTaskFromFocus(taskId, userId);
-  }
-}
-
-async function assertAssigneeMatchesProjectRole(projectId: string, userId: string | null | undefined): Promise<void> {
-  if (!userId) return;
-
-  const [{ data: projectRow, error: projectError }, { data: profileRow, error: profileError }] = await Promise.all([
-    getSupabase().from("freelance_hq_projects").select("type").eq("id", projectId).maybeSingle(),
-    getSupabase().from("freelance_hq_profiles").select("role, job_role").eq("id", userId).maybeSingle(),
-  ]);
-  if (projectError) throw projectError;
-  if (profileError) throw profileError;
-  if (!projectRow || !profileRow) throw new Error("Project or team member not found.");
-
-  const member = profileRow as { role: Role; job_role: JobRole | null };
-  if (member.role === "admin") return;
-
-  const projectType = (projectRow as { type: ProjectType }).type;
-  if (projectType === "seo" && member.job_role !== "seo_expert") {
-    throw new Error("SEO tasks can only be assigned to an SEO Expert.");
-  }
-  if ((projectType === "web_dev" || projectType === "web_app") && member.job_role !== "web_developer") {
-    throw new Error("Web development tasks can only be assigned to a Web Developer.");
-  }
-}
-
-export async function createTask(input: {
-  projectId: string;
-  stageId: string | null;
-  title: string;
-  notes?: string;
-  priority?: TaskPriority;
-  scheduledFor?: string | null;
-  checklist?: ChecklistItem[];
-  files?: TaskFile[];
-  markDoneOn?: string | null;
-  assignedTo?: string | null;
-  seoModule?: SeoModule | null;
-  keywordId?: string | null;
-  pageId?: string | null;
-  contentItemId?: string | null;
-  backlinkEntryId?: string | null;
-  outreachProspectId?: string | null;
-  why?: string;
-  expectedOutcome?: string;
-  isFallback?: boolean;
-  fallbackTemplateKey?: string | null;
-}): Promise<Task> {
-  await assertAssigneeMatchesProjectRole(input.projectId, input.assignedTo);
-
-  const { count, error: countError } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .select("*", { count: "exact", head: true })
-    .eq("project_id", input.projectId);
-  if (countError) throw countError;
-
-  const checklist = input.checklist ?? [];
-  const isBackdated = Boolean(input.markDoneOn) && isChecklistComplete(checklist);
-
-  const { data, error } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .insert({
-      project_id: input.projectId,
-      stage_id: input.stageId,
-      title: input.title,
-      notes: input.notes ?? "",
-      priority: input.priority ?? "medium",
-      scheduled_for: isBackdated ? null : (input.scheduledFor ?? null),
-      checklist,
-      files: input.files ?? [],
-      status: isBackdated ? "done" : "todo",
-      completed_at: isBackdated ? toCompletedTimestamp(input.markDoneOn ?? null) : null,
-      order_index: count ?? 0,
-      assigned_to: input.assignedTo ?? null,
-      seo_module: input.seoModule ?? null,
-      keyword_id: input.keywordId ?? null,
-      page_id: input.pageId ?? null,
-      content_item_id: input.contentItemId ?? null,
-      backlink_entry_id: input.backlinkEntryId ?? null,
-      outreach_prospect_id: input.outreachProspectId ?? null,
-      why: input.why ?? "",
-      expected_outcome: input.expectedOutcome ?? "",
-      is_fallback: input.isFallback ?? false,
-      fallback_template_key: input.fallbackTemplateKey ?? null,
-    })
-    .select()
-    .single();
-  if (error) throw error;
-
-  await touchProject(input.projectId);
-  return toTask(data as TaskRow, await taskNameLookup());
-}
-
-export async function updateTaskStatus(taskId: string, status: TaskStatus): Promise<void> {
-  let resolvedStatus = status;
-
-  if (status === "done") {
-    const { data: existing, error: fetchError } = await getSupabase()
-      .from("freelance_hq_tasks")
-      .select("checklist")
-      .eq("id", taskId)
-      .maybeSingle();
-    if (fetchError) throw fetchError;
-    const checklist = (existing as { checklist: ChecklistItem[] } | null)?.checklist ?? [];
-    if (!isChecklistComplete(checklist)) resolvedStatus = "in_progress";
-  }
-
-  const update: Record<string, unknown> = {
-    status: resolvedStatus,
-    updated_at: nowIso(),
-    completed_at: resolvedStatus === "done" ? nowIso() : null,
-  };
-  if (resolvedStatus === "done") update.scheduled_for = null;
-
-  const { data, error } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .update(update)
-    .eq("id", taskId)
-    .select("project_id")
-    .maybeSingle();
-  if (error) throw error;
-
-  if (resolvedStatus === "done") await closeOpenTimeEntriesForTask(taskId, nowIso(), "admin_completed");
-  if (data) await touchProject((data as { project_id: string }).project_id);
-}
-
-export async function updateTaskDetails(
-  taskId: string,
-  patch: {
-    title: string;
-    notes: string;
-    priority: TaskPriority;
-    stageId: string | null;
-    dueDate: string | null;
-    status: TaskStatus;
-    scheduledFor: string | null;
-    checklist: ChecklistItem[];
-    completedDate: string | null;
-    assignedTo: string | null;
-    why: string;
-    expectedOutcome: string;
-    seoModule?: SeoModule | null;
-    keywordId?: string | null;
-    pageId?: string | null;
-    contentItemId?: string | null;
-    backlinkEntryId?: string | null;
-    outreachProspectId?: string | null;
-  },
-): Promise<void> {
-  const { data: taskProjectRow, error: taskProjectError } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .select("project_id")
-    .eq("id", taskId)
-    .maybeSingle();
-  if (taskProjectError) throw taskProjectError;
-  if (!taskProjectRow) throw new Error("Task not found.");
-  await assertAssigneeMatchesProjectRole((taskProjectRow as { project_id: string }).project_id, patch.assignedTo);
-
-  const status = patch.status === "done" && !isChecklistComplete(patch.checklist) ? "in_progress" : patch.status;
-
-  const update: Record<string, unknown> = {
-    title: patch.title,
-    notes: patch.notes,
-    priority: patch.priority,
-    stage_id: patch.stageId,
-    due_date: patch.dueDate,
-    status,
-    scheduled_for: status === "done" ? null : patch.scheduledFor,
-    checklist: patch.checklist,
-    completed_at: status === "done" ? toCompletedTimestamp(patch.completedDate) : null,
-    updated_at: nowIso(),
-    assigned_to: patch.assignedTo,
-    why: patch.why,
-    expected_outcome: patch.expectedOutcome,
-  };
-  // Optional — only touched when the caller supplies them (e.g. the SEO
-  // task detail view), so editing a non-SEO task never clobbers these.
-  if (patch.seoModule !== undefined) update.seo_module = patch.seoModule;
-  if (patch.keywordId !== undefined) update.keyword_id = patch.keywordId;
-  if (patch.pageId !== undefined) update.page_id = patch.pageId;
-  if (patch.contentItemId !== undefined) update.content_item_id = patch.contentItemId;
-  if (patch.backlinkEntryId !== undefined) update.backlink_entry_id = patch.backlinkEntryId;
-  if (patch.outreachProspectId !== undefined) update.outreach_prospect_id = patch.outreachProspectId;
-
-  const { data, error } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .update(update)
-    .eq("id", taskId)
-    .select("project_id")
-    .maybeSingle();
-  if (error) throw error;
-
-  if (status === "done") await closeOpenTimeEntriesForTask(taskId, nowIso(), "admin_completed");
-  if (data) await touchProject((data as { project_id: string }).project_id);
-}
-
-export async function toggleToday(taskId: string, today: string): Promise<void> {
-  const { data, error } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .select("scheduled_for")
-    .eq("id", taskId)
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) return;
-
-  const current = (data as { scheduled_for: string | null }).scheduled_for;
-  const next = current === today ? null : today;
-  const { error: updateError } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .update({ scheduled_for: next, updated_at: nowIso() })
-    .eq("id", taskId);
-  if (updateError) throw updateError;
-}
-
-export async function toggleChecklistItem(taskId: string, itemId: string): Promise<void> {
-  if (itemId.startsWith("review:")) throw new Error("Update this checklist in the project review tab, then save it.");
-  const { data, error } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .select("checklist, project_id, status, assigned_to")
-    .eq("id", taskId)
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) return;
-
-  const row = data as { checklist: ChecklistItem[]; project_id: string; status: TaskStatus; assigned_to: string | null };
-  if (!row.checklist.some((item) => item.id === itemId)) throw new Error("Checklist item not found.");
-  if (itemId.startsWith("pageaudit:")) {
-    await requireProjectResources(row.project_id, "project_pages", itemId.split(":")[1]);
-  }
-  const nextChecklist = row.checklist.map((item) =>
-    item.id === itemId ? { ...item, done: !item.done } : item,
-  );
-
-  const update: Record<string, unknown> = { checklist: nextChecklist, updated_at: nowIso() };
-  if (row.status === "done" && !isChecklistComplete(nextChecklist)) {
-    update.status = "in_progress";
-    update.completed_at = null;
-  }
-
-  const { error: updateError } = await getSupabase().from("freelance_hq_tasks").update(update).eq("id", taskId);
-  if (updateError) throw updateError;
-
-  const toggled = nextChecklist.find((item) => item.id === itemId);
-  if (toggled && itemId.startsWith("pageaudit:")) {
-    const [, pageId, periodMonth, checkKey] = itemId.split(":");
-    if (pageId && periodMonth && checkKey) {
-      const now = nowIso();
-      const { error: pageSyncError } = await getSupabase()
-        .from("freelance_hq_page_audit_checks")
-        .update({
-          status: toggled.done ? "done" : "pending",
-          checked_at: toggled.done ? now : null,
-          checked_by: toggled.done ? row.assigned_to ?? null : null,
-          updated_at: now,
-        })
-        .eq("page_id", pageId)
-        .eq("period_month", periodMonth)
-        .eq("check_key", checkKey);
-      if (pageSyncError) throw pageSyncError;
-    }
-  }
-
-  await touchProject(row.project_id);
-}
-
-export async function addTaskFile(taskId: string, file: TaskFile): Promise<void> {
-  const { data, error } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .select("files, project_id")
-    .eq("id", taskId)
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) return;
-
-  const row = data as { files: (TaskFile | string)[]; project_id: string };
-  const { error: updateError } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .update({ files: [...normalizeFiles(row.files), file], updated_at: nowIso() })
-    .eq("id", taskId);
-  if (updateError) throw updateError;
-
-  await touchProject(row.project_id);
-}
-
-export async function removeTaskFile(taskId: string, url: string): Promise<void> {
-  const { data, error } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .select("files, project_id")
-    .eq("id", taskId)
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) return;
-
-  const row = data as { files: (TaskFile | string)[]; project_id: string };
-  const { error: updateError } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .update({ files: normalizeFiles(row.files).filter((f) => attachmentPath(f.url) !== url && f.url !== url), updated_at: nowIso() })
-    .eq("id", taskId);
-  if (updateError) throw updateError;
-
-  await touchProject(row.project_id);
-}
-
-export async function deleteTask(taskId: string): Promise<void> {
-  const { error } = await getSupabase().from("freelance_hq_tasks").delete().eq("id", taskId);
-  if (error) throw error;
-}
-
-export async function getProjectProgress(projectId: string): Promise<{ done: number; total: number }> {
-  const tasks = await getTasksByProject(projectId);
-  const done = tasks.filter((t) => t.status === "done").length;
-  return { done, total: tasks.length };
-}
-
-export async function getProjectProgressMap(): Promise<
-  Record<string, { done: number; total: number; openCount: number }>
-> {
-  const { data, error } = await getSupabase().from("freelance_hq_tasks").select("project_id, status");
-  if (error) throw error;
-
-  const map: Record<string, { done: number; total: number; openCount: number }> = {};
-  for (const row of (data ?? []) as { project_id: string; status: TaskStatus }[]) {
-    const entry = map[row.project_id] ?? { done: 0, total: 0, openCount: 0 };
-    entry.total += 1;
-    if (row.status === "done") entry.done += 1;
-    else entry.openCount += 1;
-    map[row.project_id] = entry;
-  }
-  return map;
-}
-
-
-/**
- * Admin dashboard progress combines the work users actually see in the app:
- * direct project tasks + each active SEO Website Page + SEO workflow items.
- * A Website Page counts as complete only when every active checklist item for
- * the current month is done or marked not applicable.
- */
-export async function getAdminProjectProgressMap(): Promise<
-  Record<string, { done: number; total: number; openCount: number; percent: number }>
-> {
-  const base = await getProjectProgressMap();
-  const map: Record<string, { done: number; total: number; openCount: number; percent: number }> = {};
-  const weighted = new Map<string, { done: number; total: number }>();
-
-  for (const [projectId, entry] of Object.entries(base)) {
-    map[projectId] = { ...entry, percent: entry.total > 0 ? Math.round((entry.done / entry.total) * 100) : 0 };
-    weighted.set(projectId, { done: entry.done, total: entry.total });
-  }
-
-  const currentMonth = todayDateKey().slice(0, 7);
-
-  try {
-    const [{ data: pages, error: pagesError }, { data: workflows, error: workflowError }, { data: templates, error: templatesError }] =
-      await Promise.all([
-        getSupabase()
-          .from("freelance_hq_project_pages")
-          .select("id, project_id")
-          .eq("is_active", true),
-        getSupabase()
-          .from("freelance_hq_seo_workflow_items")
-          .select("project_id, status"),
-        getSupabase()
-          .from("freelance_hq_page_check_templates")
-          .select("check_key")
-          .eq("is_active", true),
-      ]);
-
-    if (pagesError) throw pagesError;
-    if (workflowError) throw workflowError;
-    if (templatesError) throw templatesError;
-
-    const activePages = (pages ?? []) as Array<{ id: string; project_id: string }>;
-    const templateCount = (templates ?? []).length;
-    const completedChecksByPage = new Map<string, number>();
-
-    if (activePages.length > 0 && templateCount > 0) {
-      const { data: checks, error: checksError } = await getSupabase()
-        .from("freelance_hq_page_audit_checks")
-        .select("page_id, status")
-        .in("page_id", activePages.map((page) => page.id))
-        .eq("period_month", currentMonth);
-      if (checksError) throw checksError;
-
-      for (const row of (checks ?? []) as Array<{ page_id: string; status: PageAuditStatus }>) {
-        if (row.status !== "done" && row.status !== "not_applicable") continue;
-        completedChecksByPage.set(row.page_id, (completedChecksByPage.get(row.page_id) ?? 0) + 1);
-      }
-    }
-
-    for (const page of activePages) {
-      const entry = map[page.project_id] ?? { done: 0, total: 0, openCount: 0, percent: 0 };
-      const completedChecks = Math.min(templateCount, completedChecksByPage.get(page.id) ?? 0);
-      const pageFraction = templateCount > 0 ? completedChecks / templateCount : 0;
-      const pageDone = templateCount > 0 && completedChecks >= templateCount;
-
-      // Display counts still treat one Website Page as one unit, while the
-      // percentage gives partial credit for every checklist item inside it.
-      // Example: if this page is 10% of the project and 5/10 checks are done,
-      // it contributes 5% to the overall project rather than 0% or 10%.
-      entry.total += 1;
-      if (pageDone) entry.done += 1;
-      else entry.openCount += 1;
-      map[page.project_id] = entry;
-
-      const weightedEntry = weighted.get(page.project_id) ?? { done: 0, total: 0 };
-      weightedEntry.total += 1;
-      weightedEntry.done += pageFraction;
-      weighted.set(page.project_id, weightedEntry);
-    }
-
-    for (const row of (workflows ?? []) as Array<{ project_id: string; status: "pending" | "done" }>) {
-      const entry = map[row.project_id] ?? { done: 0, total: 0, openCount: 0, percent: 0 };
-      entry.total += 1;
-      if (row.status === "done") entry.done += 1;
-      else entry.openCount += 1;
-      map[row.project_id] = entry;
-
-      const weightedEntry = weighted.get(row.project_id) ?? { done: 0, total: 0 };
-      weightedEntry.total += 1;
-      if (row.status === "done") weightedEntry.done += 1;
-      weighted.set(row.project_id, weightedEntry);
-    }
-  } catch (error) {
-    if (!isMissingTableError(error)) throw error;
-  }
-
-  for (const [projectId, entry] of Object.entries(map)) {
-    const score = weighted.get(projectId) ?? { done: entry.done, total: entry.total };
-    entry.percent = score.total > 0 ? Math.round((score.done / score.total) * 100) : 0;
-  }
-
-  return map;
-}
-
-
-interface AdminWorkItemRow {
-  id: string;
-  owner_id: string;
-  source: "personal" | "team_request" | "domain_expiry" | "invoice_reminder";
-  title: string;
-  details: string;
-  priority: TaskPriority;
-  status: "pending" | "done";
-  due_date: string | null;
-  project_id: string | null;
-  team_task_id: string | null;
-  sent_by: string | null;
-  sent_reason: string;
-  sent_note: string;
-  snoozed_until: string | null;
-  resume_mode: "after_next_task" | null;
-  created_at: string;
-  updated_at: string;
-  completed_at: string | null;
-  external_key: string | null;
-}
-
-function toAdminWorkItem(row: AdminWorkItemRow, nameById?: Map<string, string>): AdminWorkItem {
-  return {
-    id: row.id,
-    ownerId: row.owner_id,
-    source: row.source,
-    title: row.title,
-    details: row.details ?? "",
-    priority: row.priority,
-    status: row.status,
-    dueDate: row.due_date,
-    projectId: row.project_id,
-    teamTaskId: row.team_task_id,
-    sentBy: row.sent_by,
-    sentByName: row.sent_by ? (nameById?.get(row.sent_by) ?? "Team member") : null,
-    sentReason: row.sent_reason ?? "",
-    sentNote: row.sent_note ?? "",
-    snoozedUntil: row.snoozed_until,
-    resumeMode: row.resume_mode,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    completedAt: row.completed_at,
-    externalKey: row.external_key ?? null,
-  };
-}
-
-export async function listAdminWorkItems(ownerId: string, includeDone = false): Promise<AdminWorkItem[]> {
-  let query = getSupabase()
-    .from("freelance_hq_admin_work_items")
-    .select("*")
-    .eq("owner_id", ownerId);
-  if (!includeDone) query = query.eq("status", "pending");
-  const { data, error } = await query.order("created_at", { ascending: true });
-  if (error) {
-    if (isMissingTableError(error)) return [];
-    throw error;
-  }
-  const names = await taskNameLookup();
-  return ((data ?? []) as AdminWorkItemRow[])
-    .map((row) => toAdminWorkItem(row, names))
-    .sort((a, b) => {
-      if (a.source !== b.source) {
-        const sourceRank = { team_request: 0, invoice_reminder: 1, domain_expiry: 2, personal: 3 } as const;
-        return sourceRank[a.source] - sourceRank[b.source];
-      }
-      const p = { high: 0, medium: 1, low: 2 } as const;
-      if (p[a.priority] !== p[b.priority]) return p[a.priority] - p[b.priority];
-      const ad = a.dueDate ?? "9999-12-31";
-      const bd = b.dueDate ?? "9999-12-31";
-      if (ad !== bd) return ad.localeCompare(bd);
-      return a.createdAt.localeCompare(b.createdAt);
-    });
-}
-
-
-export async function ensureDomainExpiryAdminWorkItems(
-  ownerId: string,
-  domains: Domain[],
-  domainClients: DomainClient[],
-  renewals: Renewal[] = [],
-): Promise<void> {
-  const clientNameById = new Map(domainClients.map((client) => [client.id, client.name]));
-  const now = new Date();
-  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-  const windowStart = todayUtc - 7 * 86400000;
-  const windowEnd = todayUtc + 30 * 86400000;
-  const activeKeys = new Set<string>();
-
-  for (const domain of domains) {
-    if (!domain.expiryDate) continue;
-    const [year, month, day] = domain.expiryDate.split("-").map(Number);
-    if (!year || !month || !day) continue;
-    const expiryUtc = Date.UTC(year, month - 1, day);
-    if (expiryUtc < windowStart || expiryUtc > windowEnd) continue;
-
-    const daysLeft = Math.round((expiryUtc - todayUtc) / 86400000);
-    const ownerName =
-      (domain.domainClientId && clientNameById.get(domain.domainClientId)) ||
-      "No owner assigned";
-    const externalKey = `domain_expiry:${domain.id}:${domain.expiryDate}`;
-    activeKeys.add(externalKey);
-
-    const details = [
-      `Owner: ${ownerName}`,
-      `Domain: ${domain.name}`,
-      `Expiry date: ${domain.expiryDate}`,
-      daysLeft < 0
-        ? `Status: Expired ${Math.abs(daysLeft)} day${Math.abs(daysLeft) === 1 ? "" : "s"} ago`
-        : daysLeft === 0
-          ? "Status: Expires today"
-          : `Status: Expires in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`,
-    ].join("\n");
-
-    const payload = {
-      owner_id: ownerId,
-      source: "domain_expiry",
-      title: `Domain renewal — ${domain.name}`,
-      details,
-      priority: "high",
-      status: "pending",
-      due_date: domain.expiryDate,
-      project_id: null,
-      team_task_id: null,
-      sent_by: null,
-      sent_reason: "Domain expiry",
-      sent_note: `Owner: ${ownerName} · Domain: ${domain.name}`,
-      snoozed_until: null,
-      resume_mode: null,
-      external_key: externalKey,
-      updated_at: nowIso(),
-    };
-
-    const { data: existing, error: existingError } = await getSupabase()
-      .from("freelance_hq_admin_work_items")
-      .select("id,status")
-      .eq("owner_id", ownerId)
-      .eq("external_key", externalKey)
-      .maybeSingle();
-    if (existingError) throw existingError;
-
-    if (!existing) {
-      const { error: insertError } = await getSupabase()
-        .from("freelance_hq_admin_work_items")
-        .insert({ ...payload, created_at: nowIso() });
-      if (insertError) throw insertError;
-    } else if ((existing as { status: string }).status !== "done") {
-      const { error: updateError } = await getSupabase()
-        .from("freelance_hq_admin_work_items")
-        .update(payload)
-        .eq("id", (existing as { id: string }).id);
-      if (updateError) throw updateError;
-    }
-  }
-
-
-  const domainById = new Map(domains.map((domain) => [domain.id, domain]));
-
-  for (const renewal of renewals) {
-    if (renewal.status !== "pending" || !renewal.dueDate) continue;
-    const [year, month, day] = renewal.dueDate.split("-").map(Number);
-    if (!year || !month || !day) continue;
-    const dueUtc = Date.UTC(year, month - 1, day);
-    if (dueUtc < windowStart || dueUtc > windowEnd) continue;
-
-    const daysLeft = Math.round((dueUtc - todayUtc) / 86400000);
-    const linkedDomain = renewal.domainId ? domainById.get(renewal.domainId) : null;
-    const ownerName =
-      renewal.clientName ||
-      (linkedDomain?.domainClientId && clientNameById.get(linkedDomain.domainClientId)) ||
-      "No owner assigned";
-    const domainName = linkedDomain?.name || renewal.itemName || "Domain / Hosting";
-    const services = renewal.serviceTypes.length > 0
-      ? renewal.serviceTypes.map((service) => service.replaceAll("_", " ")).join(", ")
-      : "renewal";
-    const externalKey = `renewal_expiry:${renewal.id}:${renewal.dueDate}`;
-    activeKeys.add(externalKey);
-
-    const details = [
-      `Owner: ${ownerName}`,
-      `Domain: ${domainName}`,
-      `Service: ${services}`,
-      `Expiry / due date: ${renewal.dueDate}`,
-      daysLeft < 0
-        ? `Status: Overdue by ${Math.abs(daysLeft)} day${Math.abs(daysLeft) === 1 ? "" : "s"}`
-        : daysLeft === 0
-          ? "Status: Due today"
-          : `Status: Due in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`,
-    ].join("\n");
-
-    const payload = {
-      owner_id: ownerId,
-      source: "domain_expiry",
-      title: `Domain / hosting renewal — ${domainName}`,
-      details,
-      priority: "high",
-      status: "pending",
-      due_date: renewal.dueDate,
-      project_id: null,
-      team_task_id: null,
-      sent_by: null,
-      sent_reason: "Domain / hosting expiry",
-      sent_note: `Owner: ${ownerName} · Domain: ${domainName}`,
-      snoozed_until: null,
-      resume_mode: null,
-      external_key: externalKey,
-      updated_at: nowIso(),
-    };
-
-    const { data: existing, error: existingError } = await getSupabase()
-      .from("freelance_hq_admin_work_items")
-      .select("id,status")
-      .eq("owner_id", ownerId)
-      .eq("external_key", externalKey)
-      .maybeSingle();
-    if (existingError) throw existingError;
-
-    if (!existing) {
-      const { error: insertError } = await getSupabase()
-        .from("freelance_hq_admin_work_items")
-        .insert({ ...payload, created_at: nowIso() });
-      if (insertError) throw insertError;
-    } else if ((existing as { status: string }).status !== "done") {
-      const { error: updateError } = await getSupabase()
-        .from("freelance_hq_admin_work_items")
-        .update(payload)
-        .eq("id", (existing as { id: string }).id);
-      if (updateError) throw updateError;
-    }
-  }
-
-  const { data: openDomainRows, error: openError } = await getSupabase()
-    .from("freelance_hq_admin_work_items")
-    .select("id,external_key")
-    .eq("owner_id", ownerId)
-    .eq("source", "domain_expiry")
-    .eq("status", "pending");
-  if (openError) throw openError;
-
-  for (const row of (openDomainRows ?? []) as Array<{ id: string; external_key: string | null }>) {
-    if (row.external_key && activeKeys.has(row.external_key)) continue;
-    const { error: staleError } = await getSupabase()
-      .from("freelance_hq_admin_work_items")
-      .update({ status: "done", completed_at: nowIso(), updated_at: nowIso() })
-      .eq("id", row.id);
-    if (staleError) throw staleError;
-  }
-}
-
-
-export async function ensureMonthlyInvoiceAdminWorkItems(
-  ownerId: string,
-  clients: Client[],
-): Promise<void> {
-  const invoices = await listInvoices();
-  const today = todayDateKey();
-  const monthKey = today.slice(0, 7);
-  const monthStart = `${monthKey}-01`;
-  const year = Number(monthKey.slice(0, 4));
-  const month = Number(monthKey.slice(5, 7));
-  const monthEnd = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
-
-  const invoicesByClient = new Map<string, Invoice[]>();
-  for (const invoice of invoices) {
-    const list = invoicesByClient.get(invoice.clientId) ?? [];
-    list.push(invoice);
-    invoicesByClient.set(invoice.clientId, list);
-  }
-
-  const activeKeys = new Set<string>();
-
-  // One monthly "create/send invoice" task for every client.
-  for (const client of clients) {
-    const clientName = client.company || client.name || "Client";
-    const monthlyKey = `invoice_monthly:${client.id}:${monthKey}`;
-    activeKeys.add(monthlyKey);
-
-    const currentMonthInvoices = (invoicesByClient.get(client.id) ?? []).filter(
-      (invoice) =>
-        invoice.status !== "cancelled" &&
-        invoice.issueDate >= monthStart &&
-        invoice.issueDate <= monthEnd,
-    );
-
-    const invoiceExists = currentMonthInvoices.length > 0;
-    const monthlyDetails = invoiceExists
-      ? [
-          `Client: ${clientName}`,
-          `Month: ${monthKey}`,
-          `Invoice created: ${currentMonthInvoices.map((invoice) => invoice.invoiceNumber).join(", ")}`,
-          "Monthly invoice creation reminder completed automatically.",
-        ].join("\n")
-      : [
-          `Client: ${clientName}`,
-          `Month: ${monthKey}`,
-          "Action: Create and send this month's invoice.",
-          "This reminder stays open until an invoice exists for this client this month.",
-        ].join("\n");
-
-    const monthlyPayload = {
-      owner_id: ownerId,
-      source: "invoice_reminder",
-      title: invoiceExists
-        ? `Monthly invoice created — ${clientName}`
-        : `Create monthly invoice — ${clientName}`,
-      details: monthlyDetails,
-      priority: "high",
-      status: invoiceExists ? "done" : "pending",
-      due_date: monthStart,
-      project_id: null,
-      team_task_id: null,
-      sent_by: null,
-      sent_reason: "Monthly invoice",
-      sent_note: `Client: ${clientName} · Month: ${monthKey}`,
-      snoozed_until: null,
-      resume_mode: null,
-      external_key: monthlyKey,
-      completed_at: invoiceExists ? nowIso() : null,
-      updated_at: nowIso(),
-    };
-
-    const { data: existingMonthly, error: monthlyReadError } = await getSupabase()
-      .from("freelance_hq_admin_work_items")
-      .select("id")
-      .eq("owner_id", ownerId)
-      .eq("external_key", monthlyKey)
-      .maybeSingle();
-    if (monthlyReadError) throw monthlyReadError;
-
-    if (existingMonthly) {
-      const { data: existingState, error: stateError } = await getSupabase()
-        .from("freelance_hq_admin_work_items")
-        .select("status,completed_at")
-        .eq("id", (existingMonthly as { id: string }).id)
-        .single();
-      if (stateError) throw stateError;
-      const manuallyDoneToday =
-        !invoiceExists &&
-        existingState?.status === "done" &&
-        typeof existingState.completed_at === "string" &&
-        existingState.completed_at.slice(0, 10) === today;
-      const { error: updateError } = await getSupabase()
-        .from("freelance_hq_admin_work_items")
-        .update(manuallyDoneToday ? { ...monthlyPayload, status: "done", completed_at: existingState.completed_at } : monthlyPayload)
-        .eq("id", (existingMonthly as { id: string }).id);
-      if (updateError) throw updateError;
-    } else {
-      const { error: insertError } = await getSupabase()
-        .from("freelance_hq_admin_work_items")
-        .insert({ ...monthlyPayload, created_at: nowIso() });
-      if (insertError) throw insertError;
-    }
-  }
-
-  // Every unpaid invoice gets a payment reminder that remains until status becomes paid.
-  for (const invoice of invoices) {
-    if (invoice.status === "cancelled" || invoice.status === "paid") continue;
-
-    const client = clients.find((candidate) => candidate.id === invoice.clientId);
-    const clientName = client?.company || client?.name || invoice.clientName || "Client";
-    const paymentKey = `invoice_payment:${invoice.id}`;
-    activeKeys.add(paymentKey);
-
-    const stateLabel =
-      invoice.status === "draft"
-        ? "Draft — review and send invoice"
-        : invoice.status === "partially_paid"
-          ? "Partially paid — payment still pending"
-          : invoice.status === "overdue"
-            ? "Overdue — payment follow-up required"
-            : "Sent — waiting for payment";
-
-    const payload = {
-      owner_id: ownerId,
-      source: "invoice_reminder",
-      title:
-        invoice.status === "draft"
-          ? `Review & send invoice — ${clientName}`
-          : `Payment pending — ${clientName} · ${invoice.invoiceNumber}`,
-      details: [
-        `Client: ${clientName}`,
-        `Invoice: ${invoice.invoiceNumber}`,
-        `Status: ${stateLabel}`,
-        `Issue date: ${invoice.issueDate}`,
-        `Due date: ${invoice.dueDate}`,
-        `Currency: ${invoice.currency}`,
-        invoice.status === "draft"
-          ? "Reminder continues until the invoice is sent and then paid."
-          : "Reminder continues until the invoice is marked paid.",
-      ].join("\n"),
-      priority: invoice.status === "overdue" ? "high" : "medium",
-      status: "pending",
-      due_date: invoice.dueDate,
-      project_id: invoice.projectId,
-      team_task_id: null,
-      sent_by: null,
-      sent_reason: "Invoice payment",
-      sent_note: `Client: ${clientName} · Invoice: ${invoice.invoiceNumber}`,
-      external_key: paymentKey,
-      updated_at: nowIso(),
-    };
-
-    const { data: existingPayment, error: paymentReadError } = await getSupabase()
-      .from("freelance_hq_admin_work_items")
-      .select("id")
-      .eq("owner_id", ownerId)
-      .eq("external_key", paymentKey)
-      .maybeSingle();
-    if (paymentReadError) throw paymentReadError;
-
-    if (existingPayment) {
-      const { data: existingState, error: stateError } = await getSupabase()
-        .from("freelance_hq_admin_work_items")
-        .select("status,completed_at")
-        .eq("id", (existingPayment as { id: string }).id)
-        .single();
-      if (stateError) throw stateError;
-      const manuallyDoneToday =
-        existingState?.status === "done" &&
-        typeof existingState.completed_at === "string" &&
-        existingState.completed_at.slice(0, 10) === today;
-      const { error: updateError } = await getSupabase()
-        .from("freelance_hq_admin_work_items")
-        .update(manuallyDoneToday ? { ...payload, status: "done", completed_at: existingState.completed_at } : { ...payload, status: "pending", completed_at: null })
-        .eq("id", (existingPayment as { id: string }).id);
-      if (updateError) throw updateError;
-    } else {
-      const { error: insertError } = await getSupabase()
-        .from("freelance_hq_admin_work_items")
-        .insert({ ...payload, created_at: nowIso() });
-      if (insertError) throw insertError;
-    }
-  }
-
-  // Close stale payment reminders as soon as their invoice is paid/cancelled/deleted,
-  // and close old monthly reminders from previous months.
-  const { data: existingRows, error: existingRowsError } = await getSupabase()
-    .from("freelance_hq_admin_work_items")
-    .select("id,external_key,status")
-    .eq("owner_id", ownerId)
-    .eq("source", "invoice_reminder");
-  if (existingRowsError) throw existingRowsError;
-
-  for (const row of (existingRows ?? []) as Array<{ id: string; external_key: string | null; status: string }>) {
-    if (!row.external_key || activeKeys.has(row.external_key)) continue;
-    const { error: closeError } = await getSupabase()
-      .from("freelance_hq_admin_work_items")
-      .update({
-        status: "done",
-        completed_at: nowIso(),
-        snoozed_until: null,
-        resume_mode: null,
-        updated_at: nowIso(),
-      })
-      .eq("id", row.id);
-    if (closeError) throw closeError;
-  }
-}
-
-export async function getAdminWorkflowSettings(ownerId: string): Promise<AdminWorkflowSettings> {
-  const { data, error } = await getSupabase()
-    .from("freelance_hq_admin_workflow_settings")
-    .select("*")
-    .eq("owner_id", ownerId)
-    .maybeSingle();
-  if (error && !isMissingTableError(error)) throw error;
-  return {
-    ownerId,
-    snoozedUntil: (data as { snoozed_until?: string | null } | null)?.snoozed_until ?? null,
-    updatedAt: (data as { updated_at?: string | null } | null)?.updated_at ?? nowIso(),
-  };
-}
-
-export async function createAdminPersonalWorkItem(input: {
-  ownerId: string;
-  title: string;
-  details?: string;
-  priority?: TaskPriority;
-  dueDate?: string | null;
-}): Promise<AdminWorkItem> {
-  const { data, error } = await getSupabase()
-    .from("freelance_hq_admin_work_items")
-    .insert({
-      owner_id: input.ownerId,
-      source: "personal",
-      title: input.title.trim(),
-      details: input.details?.trim() ?? "",
-      priority: input.priority ?? "medium",
-      due_date: input.dueDate ?? null,
-    })
-    .select("*")
-    .single();
-  if (error) throw error;
-  return toAdminWorkItem(data as AdminWorkItemRow);
-}
-
-export async function updateAdminPersonalWorkItem(
-  id: string,
-  ownerId: string,
-  patch: { title?: string; details?: string; priority?: TaskPriority; dueDate?: string | null },
-): Promise<void> {
-  const update: Record<string, unknown> = { updated_at: nowIso() };
-  if (patch.title !== undefined) update.title = patch.title.trim();
-  if (patch.details !== undefined) update.details = patch.details.trim();
-  if (patch.priority !== undefined) update.priority = patch.priority;
-  if (patch.dueDate !== undefined) update.due_date = patch.dueDate;
-  const { error } = await getSupabase()
-    .from("freelance_hq_admin_work_items")
-    .update(update)
-    .eq("id", id)
-    .eq("owner_id", ownerId)
-    .eq("source", "personal");
-  if (error) throw error;
-}
-
-export async function sendTaskToAdmin(
-  taskId: string,
-  userId: string,
-  note: string,
-): Promise<void> {
-  const task = await requireAssignedTask(taskId, userId);
-  if (task.status === "done") return;
-
-  const { data: admins, error: adminError } = await getSupabase()
-    .from("freelance_hq_profiles")
-    .select("id")
-    .eq("role", "admin")
-    .order("created_at", { ascending: true })
-    .limit(1);
-  if (adminError) throw adminError;
-  const ownerId = (admins?.[0] as { id?: string } | undefined)?.id;
-  if (!ownerId) throw new Error("No admin account is available.");
-
-  const now = nowIso();
-  const { error: taskError } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .update({ waiting_for_admin: true, status: "in_progress", updated_at: now })
-    .eq("id", taskId)
-    .eq("assigned_to", userId);
-  if (taskError) throw taskError;
-
-  const { error: focusError } = await getSupabase()
-    .from("freelance_hq_task_focus")
-    .upsert({
-      task_id: taskId,
-      user_id: userId,
-      state: "paused",
-      started_at: now,
-      paused_at: now,
-      available_on: null, resume_at: null, keep_pending: false,
-      resume_after_completions: 0,
-      skip_reason: "admin_action",
-      updated_at: now,
-    }, { onConflict: "task_id" });
-  if (focusError && !isMissingTableError(focusError)) throw focusError;
-  await closeOpenTimeEntries(userId, now, "admin_action", "Sent to admin");
-
-  const { data: taskRow, error: readError } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .select("title, project_id")
-    .eq("id", taskId)
-    .single();
-  if (readError) throw readError;
-
-  const requestPayload = {
-    owner_id: ownerId,
-    source: "team_request",
-    title: (taskRow as { title: string }).title,
-    details: "Team member needs admin action before this task can continue.",
-    priority: "high",
-    project_id: (taskRow as { project_id: string }).project_id,
-    team_task_id: taskId,
-    sent_by: userId,
-    sent_reason: "Admin action required",
-    sent_note: note.trim(),
-    status: "pending",
-    snoozed_until: null,
-    resume_mode: null,
-    completed_at: null,
-    updated_at: now,
-  };
-  const { data: existingRequest, error: existingRequestError } = await getSupabase()
-    .from("freelance_hq_admin_work_items")
-    .select("id")
-    .eq("team_task_id", taskId)
-    .eq("source", "team_request")
-    .eq("status", "pending")
-    .maybeSingle();
-  if (existingRequestError) throw existingRequestError;
-
-  if (existingRequest) {
-    const { error: requestError } = await getSupabase()
-      .from("freelance_hq_admin_work_items")
-      .update(requestPayload)
-      .eq("id", (existingRequest as { id: string }).id);
-    if (requestError) throw requestError;
-  } else {
-    const { error: requestError } = await getSupabase()
-      .from("freelance_hq_admin_work_items")
-      .insert({ ...requestPayload, created_at: now });
-    if (requestError) throw requestError;
-  }
-}
-
-export async function snoozeAdminWorkItem(
-  id: string,
-  ownerId: string,
-  mode: "30m" | "1h" | "tomorrow" | "after_next_task",
-): Promise<void> {
-  const now = new Date();
-  const update: Record<string, unknown> = { updated_at: now.toISOString() };
-  if (mode === "after_next_task") {
-    update.resume_mode = "after_next_task";
-    update.snoozed_until = null;
-  } else if (mode === "tomorrow") {
-    update.resume_mode = null;
-    update.snoozed_until = businessTomorrowMorningIso(now);
-  } else {
-    update.resume_mode = null;
-    update.snoozed_until = new Date(now.getTime() + (mode === "30m" ? 30 : 60) * 60000).toISOString();
-  }
-  const { error } = await getSupabase()
-    .from("freelance_hq_admin_work_items")
-    .update(update)
-    .eq("id", id)
-    .eq("owner_id", ownerId)
-    .eq("status", "pending");
-  if (error) throw error;
-}
-
-export async function snoozeAllAdminWork(ownerId: string, minutes: 30 | 60 | 120): Promise<void> {
-  const until = new Date(Date.now() + minutes * 60000).toISOString();
-  const { error } = await getSupabase()
-    .from("freelance_hq_admin_workflow_settings")
-    .upsert({ owner_id: ownerId, snoozed_until: until, updated_at: nowIso() }, { onConflict: "owner_id" });
-  if (error) throw error;
-}
-
-export async function clearAdminWorkflowSnooze(ownerId: string): Promise<void> {
-  const { error } = await getSupabase()
-    .from("freelance_hq_admin_workflow_settings")
-    .upsert({ owner_id: ownerId, snoozed_until: null, updated_at: nowIso() }, { onConflict: "owner_id" });
-  if (error) throw error;
-}
-
-export async function completeAdminWorkItem(id: string, ownerId: string): Promise<void> {
-  const { data, error } = await getSupabase()
-    .from("freelance_hq_admin_work_items")
-    .select("*")
-    .eq("id", id)
-    .eq("owner_id", ownerId)
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) throw new Error("Admin task not found.");
-  const item = data as AdminWorkItemRow;
-  if (item.status === "done") return;
-  const now = nowIso();
-  const { error: doneError } = await getSupabase()
-    .from("freelance_hq_admin_work_items")
-    .update({ status: "done", completed_at: now, snoozed_until: null, resume_mode: null, updated_at: now })
-    .eq("id", id)
-    .eq("owner_id", ownerId);
-  if (doneError) throw doneError;
-
-  if (item.source === "team_request" && item.team_task_id) {
-    const { error: returnError } = await getSupabase()
-      .from("freelance_hq_tasks")
-      .update({ waiting_for_admin: false, updated_at: now })
-      .eq("id", item.team_task_id);
-    if (returnError) throw returnError;
-
-    const { error: focusError } = await getSupabase()
-      .from("freelance_hq_task_focus")
-      .update({
-        state: "paused",
-        paused_at: now,
-        resume_after_completions: 0,
-        skip_reason: null,
-        updated_at: now,
-      })
-      .eq("task_id", item.team_task_id);
-    if (focusError && !isMissingTableError(focusError)) throw focusError;
-  }
-
-  // Release only one deferred admin task per completion. Releasing every
-  // after_next_task item at once can make several snoozed tasks bounce back
-  // together and recreate a skip loop.
-  const { data: deferredRows, error: deferredError } = await getSupabase()
-    .from("freelance_hq_admin_work_items")
-    .select("id")
-    .eq("owner_id", ownerId)
-    .eq("status", "pending")
-    .eq("resume_mode", "after_next_task")
-    .neq("id", id)
-    .order("updated_at", { ascending: true })
-    .limit(1);
-  if (deferredError) throw deferredError;
-
-  const nextDeferredId = (deferredRows?.[0] as { id: string } | undefined)?.id;
-  if (nextDeferredId) {
-    const { error: releaseError } = await getSupabase()
-      .from("freelance_hq_admin_work_items")
-      .update({ resume_mode: null, snoozed_until: null, updated_at: now })
-      .eq("id", nextDeferredId)
-      .eq("owner_id", ownerId)
-      .eq("status", "pending")
-      .eq("resume_mode", "after_next_task");
-    if (releaseError) throw releaseError;
-  }
-}
-
-export async function setPageChecklistStatusFromAssignedTask(
-  taskId: string,
-  userId: string,
-  itemId: string,
-  status: "pending" | "done" | "not_applicable",
-): Promise<void> {
-  const task = await requireAssignedTask(taskId, userId);
-  if (!itemId.startsWith("pageaudit:")) throw new Error("This checklist item does not support this status.");
-  const [, pageId, periodMonth, checkKey] = itemId.split(":");
-  if (!pageId || !periodMonth || !checkKey || !task.checklist.some((item) => item.id === itemId)) {
-    throw new Error("Invalid page checklist item.");
-  }
-  await requireProjectResources(task.projectId, "project_pages", pageId);
-
-  await updatePageAuditCheck(pageId, periodMonth, checkKey, status, userId);
-  const done = status === "done" || status === "not_applicable";
-  const nextChecklist = task.checklist.map((item) => item.id === itemId ? { ...item, done } : item);
-  const { error } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .update({ checklist: nextChecklist, updated_at: nowIso() })
-    .eq("id", taskId)
-    .eq("assigned_to", userId);
   if (error) throw error;
 }
 
@@ -5758,7 +3218,7 @@ interface BacklinkEntryRow {
   keyword_id: string | null;
   indexed: boolean | null;
   listed_on: string | null;
-  files: TaskFile[] | null;
+  files: StoredAttachment[] | null;
   notes: string;
   links: BacklinkLink[] | null;
   created_at: string;
@@ -5828,7 +3288,7 @@ export interface BacklinkEntryInput {
   keywordId: string | null;
   indexed: boolean | null;
   listedOn: string | null;
-  files: TaskFile[];
+  files: StoredAttachment[];
   notes: string;
   links: BacklinkLink[];
 }
@@ -5885,14 +3345,14 @@ export async function updateBacklinkEntry(
   if (error) throw error;
 }
 
-export async function addBacklinkFile(entryId: string, file: TaskFile): Promise<void> {
+export async function addBacklinkFile(entryId: string, file: StoredAttachment): Promise<void> {
   const { data, error } = await getSupabase()
     .from("freelance_hq_backlink_entries")
     .select("files")
     .eq("id", entryId)
     .maybeSingle();
   if (error) throw error;
-  const files = normalizeFiles((data as { files: TaskFile[] | null } | null)?.files);
+  const files = normalizeFiles((data as { files: StoredAttachment[] | null } | null)?.files);
   const { error: updateError } = await getSupabase()
     .from("freelance_hq_backlink_entries")
     .update({ files: [...files, file] })
@@ -6218,7 +3678,7 @@ export async function listBacklinkTemplates(): Promise<BacklinkTemplate[]> {
   try {
     const [{ data, error }, nameById] = await Promise.all([
       getSupabase().from("freelance_hq_backlink_templates").select("*").order("created_at", { ascending: false }),
-      taskNameLookup(),
+      memberNameLookup(),
     ]);
     if (error) throw error;
     return ((data ?? []) as BacklinkTemplateRow[]).map((row) => ({
@@ -6361,7 +3821,7 @@ export async function importBacklinkTemplateItems(
 
 /**
  * Technical SEO module: a simple issue tracker. `assignedToName` is
- * resolved the same way task assignee names are (Phase 1 pattern).
+ * resolved from the team directory.
  */
 interface TechnicalIssueRow {
   id: string;
@@ -6372,7 +3832,6 @@ interface TechnicalIssueRow {
   priority: Priority;
   assigned_to: string | null;
   status: TechnicalIssueStatus;
-  fix_task_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -6388,7 +3847,6 @@ function toTechnicalIssue(row: TechnicalIssueRow, nameById: Map<string, string>)
     assignedTo: row.assigned_to,
     assignedToName: row.assigned_to ? (nameById.get(row.assigned_to) ?? "Unknown") : null,
     status: row.status,
-    fixTaskId: row.fix_task_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -6402,7 +3860,7 @@ export async function listTechnicalIssues(projectId: string): Promise<TechnicalI
         .select("*")
         .eq("project_id", projectId)
         .order("created_at", { ascending: false }),
-      taskNameLookup(),
+      memberNameLookup(),
     ]);
     if (error) throw error;
     return ((data ?? []) as TechnicalIssueRow[]).map((row) => toTechnicalIssue(row, nameById));
@@ -6433,7 +3891,7 @@ export async function createTechnicalIssue(input: {
     .select()
     .single();
   if (error) throw error;
-  return toTechnicalIssue(data as TechnicalIssueRow, await taskNameLookup());
+  return toTechnicalIssue(data as TechnicalIssueRow, await memberNameLookup());
 }
 
 export async function updateTechnicalIssue(
@@ -6445,7 +3903,6 @@ export async function updateTechnicalIssue(
     priority: Priority;
     assignedTo: string | null;
     status: TechnicalIssueStatus;
-    fixTaskId: string | null;
   }>,
 ): Promise<void> {
   const update: Record<string, unknown> = { updated_at: nowIso() };
@@ -6455,7 +3912,6 @@ export async function updateTechnicalIssue(
   if (patch.priority !== undefined) update.priority = patch.priority;
   if (patch.assignedTo !== undefined) update.assigned_to = patch.assignedTo;
   if (patch.status !== undefined) update.status = patch.status;
-  if (patch.fixTaskId !== undefined) update.fix_task_id = patch.fixTaskId;
   const { error } = await getSupabase().from("freelance_hq_technical_issues").update(update).eq("id", id);
   if (error) throw error;
 }
@@ -6501,7 +3957,7 @@ export async function listContentItems(projectId: string): Promise<ContentItem[]
         .select("*")
         .eq("project_id", projectId)
         .order("created_at", { ascending: false }),
-      taskNameLookup(),
+      memberNameLookup(),
     ]);
     if (error) throw error;
     return ((data ?? []) as ContentItemRow[]).map((row) => toContentItem(row, nameById));
@@ -6528,7 +3984,7 @@ export async function createContentItem(input: {
     .select()
     .single();
   if (error) throw error;
-  return toContentItem(data as ContentItemRow, await taskNameLookup());
+  return toContentItem(data as ContentItemRow, await memberNameLookup());
 }
 
 export async function updateContentItem(
@@ -6558,8 +4014,8 @@ export async function deleteContentItem(id: string): Promise<void> {
 
 /**
  * Reporting module: one record per project per month. Report content
- * (keyword movement, completed tasks, backlinks created) is computed at
- * generate time from existing tables — see buildSeoReportDraft — not
+ * (keyword movement and SEO metrics) is computed at generate time from
+ * retained SEO tables — see buildSeoReportDraft — not
  * stored on this row; `summary` is the one thing a human writes.
  */
 interface SeoReportRow {
@@ -6602,7 +4058,7 @@ function toSeoReport(row: SeoReportRow, nameById: Map<string, string>): SeoRepor
 export async function getSeoReport(id: string): Promise<SeoReport | null> {
   const { data, error } = await getSupabase().from("freelance_hq_seo_reports").select("*").eq("id", id).maybeSingle();
   if (error) throw error;
-  return data ? toSeoReport(data as SeoReportRow, await taskNameLookup()) : null;
+  return data ? toSeoReport(data as SeoReportRow, await memberNameLookup()) : null;
 }
 
 export async function listSeoReports(projectId: string): Promise<SeoReport[]> {
@@ -6613,7 +4069,7 @@ export async function listSeoReports(projectId: string): Promise<SeoReport[]> {
         .select("*")
         .eq("project_id", projectId)
         .order("period", { ascending: false }),
-      taskNameLookup(),
+      memberNameLookup(),
     ]);
     if (error) throw error;
     return ((data ?? []) as SeoReportRow[]).map((row) => toSeoReport(row, nameById));
@@ -6638,7 +4094,7 @@ export async function getOrCreateSeoReport(
     .eq("period_type", periodType)
     .maybeSingle();
   if (existingError) throw existingError;
-  if (existing) return toSeoReport(existing as SeoReportRow, await taskNameLookup());
+  if (existing) return toSeoReport(existing as SeoReportRow, await memberNameLookup());
 
   const { data, error } = await getSupabase()
     .from("freelance_hq_seo_reports")
@@ -6646,7 +4102,7 @@ export async function getOrCreateSeoReport(
     .select()
     .single();
   if (error) throw error;
-  return toSeoReport(data as SeoReportRow, await taskNameLookup());
+  return toSeoReport(data as SeoReportRow, await memberNameLookup());
 }
 
 export async function updateSeoReport(
@@ -6691,208 +4147,12 @@ export async function listApprovedSeoReportsForClient(clientId: string): Promise
 }
 
 /**
- * Computed draft data for a report period — pulled from existing tables at
- * generate time, never persisted itself. Powers the pre-filled summary a
- * human then edits before marking the report sent. `metrics` extends the
- * original rankMovements/completedTaskTitles/backlinksCreated set with the
- * full SEO metric block (keywords tracked/improved/dropped, backlinks
- * created/live, content published, technical fixes).
+ * Computed SEO metrics for a report period from retained SEO data.
  */
 export interface SeoReportDraft {
   rankMovements: { keyword: string; from: number | null; to: number | null }[];
-  completedTaskTitles: string[];
   backlinksCreated: number;
   metrics: SeoReportMetrics;
-}
-
-function reportMonthKeys(startDate: string, endDate: string): string[] {
-  const start = new Date(`${startDate}T00:00:00Z`);
-  const end = new Date(`${endDate}T00:00:00Z`);
-  const keys: string[] = [];
-  const cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
-  const last = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1));
-
-  while (cursor <= last) {
-    keys.push(`${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth() + 1).padStart(2, "0")}`);
-    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
-  }
-  return keys;
-}
-
-function reportDateInRange(value: string | null, startDate: string, endDate: string): boolean {
-  if (!value) return false;
-  const key = value.slice(0, 10);
-  return key >= startDate && key <= endDate;
-}
-
-const SEO_WORKFLOW_LABELS: Record<SeoWorkflowModule, string> = {
-  full_website: "Full Website",
-  social_media: "Social Media",
-  local_listing: "Local Listing",
-  blog_onsite: "Blog Onsite",
-  web_2_0: "Web 2.0",
-  guest_blogging: "Guest Blogging",
-  recurring: "Recurring SEO",
-};
-
-export async function buildSeoTaskReport(
-  projectId: string,
-  startDate: string,
-  endDate: string,
-): Promise<SeoTaskReportData> {
-  const [pages, workflows, tasks, entries, members] = await Promise.all([
-    listProjectPages(projectId),
-    listSeoWorkflowItems(projectId),
-    getTasksByProject(projectId),
-    listTaskTimeEntries(),
-    listTeamMembers(),
-  ]);
-
-  const pageById = new Map(pages.map((page) => [page.id, page]));
-  const memberById = new Map(members.map((member) => [member.id, member.name || member.email]));
-  const projectEntries = entries.filter((entry) => entry.projectId === projectId);
-  const entriesByTask = new Map<string, TaskTimeEntry[]>();
-  for (const entry of projectEntries) {
-    const list = entriesByTask.get(entry.taskId) ?? [];
-    list.push(entry);
-    entriesByTask.set(entry.taskId, list);
-  }
-
-  const items: SeoTaskReportItem[] = [];
-  const monthKeys = reportMonthKeys(startDate, endDate);
-  const monthChecks = await Promise.all(monthKeys.map((month) => listPageAuditChecks(projectId, month)));
-
-  for (const checks of monthChecks) {
-    for (const check of checks) {
-      const page = pageById.get(check.pageId);
-      if (!page) continue;
-
-      const matchingFallback = tasks.find(
-        (task) =>
-          task.pageId === check.pageId &&
-          task.isFallback &&
-          Boolean(task.fallbackTemplateKey?.includes(check.checkKey)),
-      );
-      const taskEntries = matchingFallback ? entriesByTask.get(matchingFallback.id) ?? [] : [];
-      const startedAt =
-        taskEntries.length > 0
-          ? [...taskEntries].sort((a, b) => a.startedAt.localeCompare(b.startedAt))[0]?.startedAt ?? null
-          : null;
-      const completedInRange = reportDateInRange(check.checkedAt, startDate, endDate);
-
-      if (check.status !== "pending" && !completedInRange) continue;
-
-      items.push({
-        id: `page-check:${check.id}`,
-        source: "page_check",
-        group: `Website Pages · ${page.name}`,
-        pageName: page.name,
-        title: check.label,
-        status:
-          check.status === "not_applicable"
-            ? "not_applicable"
-            : check.status === "done" && completedInRange
-              ? "done"
-              : startedAt && reportDateInRange(startedAt, startDate, endDate)
-                ? "in_progress"
-                : "pending",
-        assignedToName:
-          (check.checkedBy ? memberById.get(check.checkedBy) ?? null : null) ??
-          matchingFallback?.assignedToName ??
-          null,
-        startedAt,
-        completedAt: completedInRange ? check.checkedAt : null,
-        price: null,
-        currency: null,
-        notes: check.notes || check.value || "",
-      });
-    }
-  }
-
-  for (const workflow of workflows) {
-    const completedInRange = reportDateInRange(workflow.completedAt, startDate, endDate);
-    const existedByRangeEnd = workflow.createdAt.slice(0, 10) <= endDate;
-    if (!completedInRange && !(workflow.status === "pending" && existedByRangeEnd)) continue;
-
-    items.push({
-      id: `workflow:${workflow.id}`,
-      source: "workflow",
-      group: SEO_WORKFLOW_LABELS[workflow.module],
-      pageName: null,
-      title: workflow.title,
-      status: completedInRange ? "done" : "pending",
-      assignedToName: null,
-      startedAt: null,
-      completedAt: completedInRange ? workflow.completedAt : null,
-      price: workflow.price,
-      currency: workflow.price === null ? null : workflow.currency,
-      notes: workflow.notes,
-    });
-  }
-
-  for (const task of tasks) {
-    // Automatic page-audit fallback tasks are represented by their individual
-    // checklist rows above, so don't duplicate them as one large task.
-    if (task.isFallback && task.pageId) continue;
-
-    const completedInRange = reportDateInRange(task.completedAt, startDate, endDate);
-    const existedByRangeEnd = task.createdAt.slice(0, 10) <= endDate;
-    if (!completedInRange && !(task.status !== "done" && existedByRangeEnd)) continue;
-
-    const taskEntries = entriesByTask.get(task.id) ?? [];
-    const startedAt =
-      taskEntries.length > 0
-        ? [...taskEntries].sort((a, b) => a.startedAt.localeCompare(b.startedAt))[0]?.startedAt ?? null
-        : null;
-    const activeInRange = taskEntries.some(
-      (entry) =>
-        reportDateInRange(entry.startedAt, startDate, endDate) ||
-        reportDateInRange(entry.endedAt, startDate, endDate),
-    );
-
-    items.push({
-      id: `task:${task.id}`,
-      source: "task",
-      group: task.seoModule ? `Tasks · ${task.seoModule.replaceAll("_", " ")}` : "Project Tasks",
-      pageName: task.pageId ? pageById.get(task.pageId)?.name ?? null : null,
-      title: task.title,
-      status: completedInRange ? "done" : task.status === "in_progress" || activeInRange ? "in_progress" : "pending",
-      assignedToName: task.assignedToName,
-      startedAt,
-      completedAt: completedInRange ? task.completedAt : null,
-      price: null,
-      currency: null,
-      notes: task.notes,
-    });
-  }
-
-  const statusOrder: Record<SeoTaskReportItem["status"], number> = {
-    done: 0,
-    in_progress: 1,
-    pending: 2,
-    not_applicable: 3,
-  };
-
-  items.sort((a, b) => {
-    if (a.group !== b.group) return a.group.localeCompare(b.group);
-    if (statusOrder[a.status] !== statusOrder[b.status]) return statusOrder[a.status] - statusOrder[b.status];
-    return a.title.localeCompare(b.title);
-  });
-
-  return {
-    projectId,
-    startDate,
-    endDate,
-    generatedAt: nowIso(),
-    totals: {
-      total: items.length,
-      done: items.filter((item) => item.status === "done").length,
-      inProgress: items.filter((item) => item.status === "in_progress").length,
-      pending: items.filter((item) => item.status === "pending").length,
-      notApplicable: items.filter((item) => item.status === "not_applicable").length,
-    },
-    items,
-  };
 }
 
 export async function buildSeoReportDraft(
@@ -6918,15 +4178,6 @@ export async function buildSeoReportDraft(
 
   const keywordsImproved = movements.filter((m) => m.from !== null && m.to !== null && m.to < m.from).length;
   const keywordsDropped = movements.filter((m) => m.from !== null && m.to !== null && m.to > m.from).length;
-
-  const { data: completedTasks, error: taskError } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .select("title")
-    .eq("project_id", projectId)
-    .eq("status", "done")
-    .gte("completed_at", start)
-    .lt("completed_at", end);
-  if (taskError) throw taskError;
 
   const categories = await listBacklinkCategories(projectId);
   let backlinksCreated = 0;
@@ -6971,7 +4222,6 @@ export async function buildSeoReportDraft(
 
   return {
     rankMovements: movements,
-    completedTaskTitles: ((completedTasks ?? []) as { title: string }[]).map((t) => t.title),
     backlinksCreated,
     metrics: {
       keywordsTracked: keywords.filter((k) => k.isTracked).length,
@@ -7093,14 +4343,7 @@ export async function getProjectByShareToken(token: string): Promise<Project | n
   if (error) throw error;
   if (!data) return null;
 
-  const row = data as ProjectRow;
-  const { data: stageRows, error: stageError } = await getSupabase()
-    .from("freelance_hq_stages")
-    .select("*")
-    .eq("project_id", row.id);
-  if (stageError) throw stageError;
-
-  return toProject(row, ((stageRows ?? []) as StageRow[]).map(toStage));
+  return toProject(data as ProjectRow);
 }
 
 /**
@@ -7596,38 +4839,6 @@ export async function deleteNoteFolder(id: string): Promise<void> {
   if (error) throw error;
 }
 
-interface TaskNoteRow {
-  task_id: string;
-  content: RichContent;
-  updated_at: string;
-  updated_by: string | null;
-}
-
-function toTaskNote(row: TaskNoteRow): TaskNote {
-  return { taskId: row.task_id, content: row.content ?? {}, updatedAt: row.updated_at, updatedBy: row.updated_by };
-}
-
-export async function getTaskNote(taskId: string): Promise<TaskNote | null> {
-  try {
-    const { data, error } = await getSupabase().from("freelance_hq_task_notes").select("*").eq("task_id", taskId).maybeSingle();
-    if (error) throw error;
-    return data ? toTaskNote(data as TaskNoteRow) : null;
-  } catch (error) {
-    if (isMissingTableError(error)) return null;
-    throw error;
-  }
-}
-
-export async function upsertTaskNote(taskId: string, content: RichContent, updatedBy: string): Promise<TaskNote> {
-  const { data, error } = await getSupabase()
-    .from("freelance_hq_task_notes")
-    .upsert({ task_id: taskId, content, updated_by: updatedBy, updated_at: nowIso() })
-    .select()
-    .single();
-  if (error) throw error;
-  return toTaskNote(data as TaskNoteRow);
-}
-
 /**
  * "Unseen count" notification badges (e.g. Projects/Notes tabs in the
  * sidebar). One row per (user, section) tracks when that user last opened
@@ -7702,24 +4913,6 @@ export async function countUnseenNotes(userId: string): Promise<number> {
     if (isMissingTableError(error)) return 0;
     throw error;
   }
-}
-
-/**
- * Tasks assigned to this user that changed since they last opened My Tasks.
- * There's no separate "assigned at" timestamp, so this is `updated_at` past
- * last-seen — an approximation that also counts any other edit to a task
- * assigned to you, not just a new assignment. Acceptable for Phase 1; a
- * dedicated assigned_at column can tighten this later if it proves noisy.
- */
-export async function countUnseenTasks(userId: string): Promise<number> {
-  const lastSeen = await getLastSeen(userId, "tasks");
-  const { count, error } = await getSupabase()
-    .from("freelance_hq_tasks")
-    .select("*", { count: "exact", head: true })
-    .eq("assigned_to", userId)
-    .gt("updated_at", lastSeen);
-  if (error) throw error;
-  return count ?? 0;
 }
 
 interface WebAppFeatureRow {

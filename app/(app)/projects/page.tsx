@@ -2,7 +2,6 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { getCurrentProfile } from "@/lib/auth";
 import {
-  getProjectProgressMap,
   getProjectsForProfile,
   listAllPayments,
   listPaymentPlans,
@@ -17,9 +16,8 @@ export const dynamic = "force-dynamic";
 export default async function ProjectsPage() {
   const profile = await getCurrentProfile();
   const isAdmin = profile?.role === "admin";
-  const [projects, progress, plans, payments] = await Promise.all([
+  const [projects, plans, payments] = await Promise.all([
     profile ? getProjectsForProfile(profile) : Promise.resolve([]),
-    getProjectProgressMap(),
     isAdmin ? listPaymentPlans() : Promise.resolve([]),
     isAdmin ? listAllPayments() : Promise.resolve([]),
   ]);
@@ -80,7 +78,6 @@ export default async function ProjectsPage() {
 
       <ProjectTypeTabs
         projects={active}
-        progress={progress}
         paymentByProject={isAdmin ? paymentByProject : undefined}
       />
     </div>

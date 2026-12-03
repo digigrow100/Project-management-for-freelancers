@@ -19,23 +19,17 @@ import {
   getReportPreferences,
   getProject,
   redactProjectClientData,
-  getProjectProgress,
   isProjectAssignedToUser,
   listPaymentsForProject,
-  getTasksByProject,
   listTeamMembers,
   listWebAppFeatures,
   listWebAppSubFeatures,
 } from "@/lib/store";
-import { ProgressBar } from "@/components/ProgressBar";
-import { StageBoard } from "@/components/StageBoard";
-import { TaskRow } from "@/components/TaskRow";
 import { ArchiveToggle } from "@/components/ArchiveToggle";
 import { DeleteProjectPanel } from "@/components/DeleteProjectPanel";
 import { ClientDetailsCard } from "@/components/ClientDetailsCard";
 import { ProjectMetaCard } from "@/components/ProjectMetaCard";
 import { WebsiteDetailsCard } from "@/components/WebsiteDetailsCard";
-import { DailyReportPanel } from "@/components/DailyReportPanel";
 import { ProjectDetailTabs } from "@/components/ProjectDetailTabs";
 import { SeoProjectTabs } from "@/components/SeoProjectTabs";
 import { ShareLinkPanel } from "@/components/ShareLinkPanel";
@@ -47,7 +41,7 @@ import { SeoModuleAssignmentBar } from "@/components/SeoModuleAssignmentBar";
 import { WebAppFeaturesPanel } from "@/components/WebAppFeaturesPanel";
 import { WebsitePagesPanel } from "@/components/WebsitePagesPanel";
 import { PROJECT_THEME } from "@/lib/projectTheme";
-import { ArrowLeft, CheckCircle2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -64,9 +58,7 @@ export default async function ProjectDetailPage({ params: routeParams }: { param
   const isAdmin = profile.role === "admin";
   const project = isAdmin ? rawProject : redactProjectClientData(rawProject);
 
-  const [tasks, progress, businessProfile, paymentPlans, payments, keywords, allTeamMembers] = await Promise.all([
-    getTasksByProject(project.id),
-    getProjectProgress(project.id),
+  const [businessProfile, paymentPlans, payments, keywords, allTeamMembers] = await Promise.all([
     getBusinessProfile(),
     isAdmin ? listPaymentPlansForProject(project.id) : Promise.resolve([]),
     isAdmin ? listPaymentsForProject(project.id) : Promise.resolve([]),
@@ -103,13 +95,6 @@ export default async function ProjectDetailPage({ params: routeParams }: { param
   const seoModuleAssignments = project.type === "seo" ? await listSeoModuleAssignments(project.id) : [];
   const moduleOwner = (module: import("@/lib/types").SeoAssignableModule) =>
     seoModuleAssignments.find((assignment) => assignment.module === module)?.assignedTo ?? "";
-
-  const completed = tasks
-    .filter((t) => t.status === "done")
-    .sort((a, b) => ((a.completedAt ?? "") < (b.completedAt ?? "") ? 1 : -1));
-
-  const stageName = (stageId: string | null) =>
-    project.stages.find((s) => s.id === stageId)?.name ?? null;
 
   const clientName = project.clientDetails.name || project.clientDetails.company || project.client;
 
@@ -158,43 +143,6 @@ export default async function ProjectDetailPage({ params: routeParams }: { param
     </div>
   ) : undefined;
 
-  const board = (
-    <div className="flex flex-col gap-8">
-      <section>
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-neutral-400">Stages & Tasks</h2>
-        <StageBoard project={project} tasks={tasks} assignableMembers={assignableMembers} />
-      </section>
-
-      <section>
-        <div className="mb-3 flex items-center gap-2">
-          <CheckCircle2 size={16} className="text-accent-400" />
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-400">
-            Completed ({completed.length})
-          </h2>
-        </div>
-        <div className="flex flex-col gap-2">
-          {completed.length === 0 && (
-            <p className="rounded-lg border border-dashed border-base-700 p-6 text-center text-sm text-neutral-500">
-              No completed tasks yet.
-            </p>
-          )}
-          {completed.map((task) => (
-            <TaskRow
-              key={task.id}
-              task={task}
-              stageName={stageName(task.stageId)}
-              stages={project.stages}
-              assignableMembers={assignableMembers}
-            />
-          ))}
-        </div>
-      </section>
-
-      <section>
-        <DailyReportPanel project={project} tasks={tasks} businessProfile={businessProfile} />
-      </section>
-    </div>
-  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -226,9 +174,6 @@ export default async function ProjectDetailPage({ params: routeParams }: { param
           <div className="flex items-center gap-2">
             <ArchiveToggle projectId={project.id} archived={project.archived} />
             {isAdmin && <DeleteProjectPanel projectId={project.id} />}
-          </div>
-          <div className="w-48">
-            <ProgressBar done={progress.done} total={progress.total} color={theme.accent} />
           </div>
         </div>
       </div>
@@ -439,7 +384,6 @@ export default async function ProjectDetailPage({ params: routeParams }: { param
         />
       ) : (
         <ProjectDetailTabs
-          board={board}
           features={
             project.type === "web_app" ? (
               <WebAppFeaturesPanel

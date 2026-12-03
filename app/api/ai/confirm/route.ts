@@ -42,24 +42,6 @@ export async function POST(req: NextRequest) {
 
   try {
     switch (pending.actionType) {
-      case "create_tasks": {
-        const payload = pending.payload as {
-          projectId: string;
-          assigneeId?: string | null;
-          tasks: { title: string; scheduledFor: string }[];
-        };
-        for (const task of payload.tasks) {
-          const formData = new FormData();
-          formData.set("projectId", payload.projectId);
-          formData.set("title", task.title);
-          formData.set("scheduledFor", task.scheduledFor);
-          if (payload.assigneeId) formData.set("assignedTo", payload.assigneeId);
-          await actions.createTaskAction(formData);
-        }
-        await store.resolveAiPendingAction(pending.id, "confirmed");
-        return NextResponse.json({ status: "confirmed", count: payload.tasks.length, projectId: payload.projectId });
-      }
-
       case "create_invoice": {
         const payload = pending.payload as {
           clientId: string;

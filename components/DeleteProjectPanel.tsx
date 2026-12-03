@@ -40,7 +40,7 @@ export function DeleteProjectPanel({ projectId }: { projectId: string }) {
   return (
     <div className="flex w-72 flex-col gap-3 rounded-lg border border-rose-700/50 bg-rose-500/5 p-3 text-right">
       <p className="text-left text-xs text-rose-300">
-        This permanently deletes the project, its tasks, and its board. This can&apos;t be undone.
+        This permanently deletes the project and its project data. This can&apos;t be undone.
       </p>
       <label className="flex items-start gap-2 text-left text-xs text-neutral-300">
         <input
