@@ -42,7 +42,6 @@ async function testAttachmentAuthorization() {
   const path = '/api/attachments/backlink-files/backlinks/' + id + '/report.pdf';
   const params = { bucket: 'backlink-files', key: ['backlinks', id, 'report.pdf'] };
   let authorized = false;
-  let shareActive = false;
   let signCalls = 0;
   const route = load('app/api/attachments/[bucket]/[...key]/route.ts', {
     'next/server': { NextResponse: class extends Response {
@@ -59,12 +58,10 @@ async function testAttachmentAuthorization() {
       attachmentPath: value => value,
     },
     '@/lib/supabaseClient': { getSupabase: () => ({
-      from(table) {
+      from() {
         const query = {
           select: () => query, eq: () => query,
-          maybeSingle: async () => ({ data: table === 'freelance_hq_backlink_entries'
-            ? { project_id: id, files: [{ url: path }] }
-            : shareActive ? { id } : null }),
+          maybeSingle: async () => ({ data: { project_id: id, files: [{ url: path }] } }),
         };
         return query;
       },
@@ -82,9 +79,8 @@ async function testAttachmentAuthorization() {
   assert.equal(signCalls, 0);
   authorized = true;
   assert.equal((await get('')).status, 307);
-  shareActive = true;
-  assert.equal((await get('?share=' + token)).status, 307);
-  assert.equal(signCalls, 2);
+  assert.equal((await get('?share=' + token)).status, 404);
+  assert.equal(signCalls, 1);
 }
 
 async function testMigrations() {
