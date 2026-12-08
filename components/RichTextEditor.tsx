@@ -23,7 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 
 /**
- * Docs-style rich text editor (Tiptap) shared by Global Notes and per-task
+ * Docs-style rich text editor (Tiptap) shared by Global Notes and project
  * notes, so SEO/content writers can write articles, tables, etc. directly in
  * the app instead of Google Docs. `content` is Tiptap's JSON document shape;
  * `onChange` fires on every edit with the latest JSON so the caller can

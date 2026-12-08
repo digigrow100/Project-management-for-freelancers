@@ -53,7 +53,7 @@ export function SeoModuleAssignmentBar({
         <div>
           <p className="text-xs font-semibold text-neutral-200">{title} owner</p>
           <p className="mt-0.5 text-[10px] text-neutral-600">
-            {selectedMember ? `All ${title} workflow tasks go to ${selectedMember.name || selectedMember.email}.` : "No module owner — current rotation rules apply."}
+            {selectedMember ? `SEO workflow items are assigned to ${selectedMember.name || selectedMember.email}.` : "No module owner — current rotation rules apply."}
           </p>
         </div>
       </div>

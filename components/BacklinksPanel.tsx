@@ -15,7 +15,7 @@ import {
   Check,
   Paperclip,
 } from "lucide-react";
-import type { BacklinkCategory, BacklinkCategoryType, BacklinkEntry, BacklinkLink, Keyword, Profile } from "@/lib/types";
+import type { BacklinkCategory, BacklinkCategoryType, BacklinkEntry, BacklinkLink, Keyword } from "@/lib/types";
 import {
   createBacklinkCategoryAction,
   createBacklinkEntryAction,
@@ -28,7 +28,6 @@ import {
 import { cn } from "@/lib/utils";
 import { DragScrollRow } from "@/components/DragScrollRow";
 import { VaultPasswordModal } from "@/components/VaultPasswordModal";
-import { NewTaskForm } from "@/components/NewTaskForm";
 
 export const CATEGORY_TYPE_LABEL: Record<BacklinkCategoryType, string> = {
   local_citation: "Local Citation",
@@ -64,14 +63,12 @@ export function BacklinksPanel({
   entriesByCategory,
   hasVaultPassword,
   keywords = [],
-  assignableMembers = [],
 }: {
   projectId: string;
   categories: BacklinkCategory[];
   entriesByCategory: Record<string, BacklinkEntry[]>;
   hasVaultPassword: boolean;
   keywords?: Keyword[];
-  assignableMembers?: Profile[];
 }) {
   const [isPending, startTransition] = useTransition();
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(categories[0]?.id ?? null);
@@ -251,7 +248,6 @@ export function BacklinksPanel({
                   projectId={projectId}
                   vaultPasswordSet={vaultPasswordSet}
                   keywords={keywords}
-                  assignableMembers={assignableMembers}
                   onRequestVaultSetup={() => setVaultModalOpen(true)}
                   onEdit={() => setEditingEntryId(entry.id)}
                   onDelete={() => startTransition(() => deleteBacklinkEntryAction(entry.id, projectId))}
@@ -346,7 +342,6 @@ function EntryCard({
   projectId,
   vaultPasswordSet,
   keywords,
-  assignableMembers,
   onRequestVaultSetup,
   onEdit,
   onDelete,
@@ -356,7 +351,6 @@ function EntryCard({
   projectId: string;
   vaultPasswordSet: boolean;
   keywords: Keyword[];
-  assignableMembers: Profile[];
   onRequestVaultSetup: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -368,7 +362,6 @@ function EntryCard({
   const [revealedPassword, setRevealedPassword] = useState<string | null>(null);
   const [revealError, setRevealError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [creatingTask, setCreatingTask] = useState(false);
   const linkedKeyword = entry.keywordId ? keywords.find((k) => k.id === entry.keywordId) : null;
 
   function submitReveal() {
@@ -413,14 +406,6 @@ function EntryCard({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setCreatingTask((v) => !v)}
-            className="rounded-md p-1.5 text-neutral-400 hover:text-accent-300"
-            title="Create task"
-          >
-            <Plus size={13} />
-          </button>
           <button type="button" onClick={onEdit} className="rounded-md p-1.5 text-neutral-400 hover:text-accent-300" title="Edit">
             <Pencil size={13} />
           </button>
@@ -452,18 +437,6 @@ function EntryCard({
         )}
         {entry.listedOn && <span className="rounded-full bg-base-800 px-2 py-0.5">Listed {entry.listedOn}</span>}
       </div>
-
-      {creatingTask && (
-        <div className="mt-2.5">
-          <NewTaskForm
-            projectId={projectId}
-            stageId={null}
-            assignableMembers={assignableMembers}
-            seoModule="off_page"
-            backlinkEntryId={entry.id}
-          />
-        </div>
-      )}
 
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
         {!entry.hasPassword && <span className="text-xs text-neutral-600">No password saved</span>}

@@ -17,11 +17,9 @@ const TABS: { type: ProjectType; label: string }[] = [
 
 export function ProjectTypeTabs({
   projects,
-  progress,
   paymentByProject,
 }: {
   projects: Project[];
-  progress: Record<string, { done: number; total: number; openCount: number }>;
   paymentByProject?: Record<string, ProjectPaymentSummary[]>;
 }) {
   const counts = TABS.reduce<Record<ProjectType, number>>(
@@ -116,7 +114,6 @@ export function ProjectTypeTabs({
             <div key={project.id} className="w-72 shrink-0">
               <ProjectCardClient
                 project={project}
-                progress={progress[project.id] ?? { done: 0, total: 0, openCount: 0 }}
                 payments={paymentByProject?.[project.id] ?? []}
               />
             </div>

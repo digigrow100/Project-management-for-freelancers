@@ -12,7 +12,7 @@ export async function GET(request: NextRequest, { params: routeParams }: { param
   const missing = () => new NextResponse("Not found", { status: 404, headers: noStore });
   const location = attachmentLocation(params.bucket);
   const [prefix, storedOwnerId, filename] = params.key;
-  const ownerId = params.bucket === "task-files" ? storedOwnerId?.replace(/^client-/, "") : storedOwnerId;
+  const ownerId = storedOwnerId;
   if (!location || params.key.length !== 3 || prefix !== location.prefix
     || !ownerId || !UUID.test(ownerId) || !filename || filename.length > 180
     || filename === "." || filename === ".." || /[/\\\u0000-\u001f]/.test(filename)) return missing();
@@ -21,11 +21,8 @@ export async function GET(request: NextRequest, { params: routeParams }: { param
   const requestedPath = `/api/attachments/${params.bucket}/${params.key.map(encodeURIComponent).join("/")}`;
   const supabase = getSupabase();
   try {
-    const task = location.table === "freelance_hq_tasks";
     const query = supabase.from(location.table);
-    const { data, error } = task
-      ? await query.select("project_id,files").eq("id", ownerId).maybeSingle()
-      : location.table === "freelance_hq_backlink_entries"
+    const { data, error } = location.table === "freelance_hq_backlink_entries"
         ? await query.select("project_id,files").eq("id", ownerId).maybeSingle()
         : await query.select("project_id,url").eq("project_id", ownerId);
     if (error || !data) return missing();
@@ -41,10 +38,7 @@ export async function GET(request: NextRequest, { params: routeParams }: { param
 
     const share = request.nextUrl.searchParams.get("share");
     if (share !== null) {
-      if (!task || !/^[a-f0-9]{32,128}$/i.test(share)) return missing();
-      const { data: shared, error: shareError } = await supabase.from("freelance_hq_projects")
-        .select("id").eq("id", record.project_id).eq("share_token", share).maybeSingle();
-      if (shareError || !shared) return missing();
+      return missing();
     } else {
       await requireProjectAccess(record.project_id);
     }

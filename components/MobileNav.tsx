@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, ListChecks, ListTodo, FolderKanban, Archive, Settings, Plus, Shield, Wallet, Building2, Globe, FileText, MoreHorizontal, X, Receipt, Package, Clock3, PanelsTopLeft, MessageCircleMore, Users, Activity , Chrome } from "lucide-react";
+import { LayoutDashboard, FolderKanban, Archive, Settings, Plus, Shield, Wallet, Building2, Globe, FileText, MoreHorizontal, X, Receipt, Package, PanelsTopLeft, MessageCircleMore, Activity , Chrome } from "lucide-react";
 import type { Profile } from "@/lib/types";
 import { InstallAppButton } from "./InstallAppButton";
 import { NotificationBadge } from "./NotificationBadge";
@@ -13,13 +13,11 @@ import { HOSTING_NAV, hostingLinkActive } from "./HostingNavigation";
 
 const PRIMARY_NAV = [
   { href: "/", label: "Home", icon: LayoutDashboard },
-  { href: "/today", label: "Today", icon: ListChecks },
   { href: "/projects", label: "Projects", icon: FolderKanban },
 ];
 
 const COMMON_MORE_NAV = [
   { href: "/extensions", label: "Extensions", icon: Chrome },
-  { href: "/my-tasks", label: "My Tasks", icon: ListTodo },
   { href: "/seo/pages", label: "SEO Pages", icon: PanelsTopLeft },
   { href: "/projects/closed", label: "Closed Projects", icon: Archive },
   { href: "/notes", label: "Notes", icon: FileText },
@@ -27,14 +25,12 @@ const COMMON_MORE_NAV = [
 
 const MORE_NAV = [
   { href: "/admin/employee-activity", label: "Browser Activity", icon: Activity },
-  { href: "/team", label: "SEO Bots", icon: Users },
   { href: "/projects/new", label: "New Project", icon: Plus },
   { href: "/clients", label: "Clients", icon: Building2 },
   { href: "/finance", label: "Finance", icon: Wallet },
   { href: "/invoices", label: "Invoices", icon: Receipt },
   { href: "/services", label: "Services", icon: Package },
   { href: "/admin/whatsapp-bridge", label: "WhatsApp Bridge", icon: MessageCircleMore },
-  { href: "/admin/time-tracking", label: "Time Tracking", icon: Clock3 },
   { href: "/domains", label: "Domains", icon: Globe },
   { href: "/settings", label: "Settings", icon: Settings },
   { href: "/admin", label: "Admin", icon: Shield },
@@ -49,12 +45,10 @@ export function MobileNav({
   profile,
   unseenProjects = 0,
   unseenNotes = 0,
-  unseenTasks = 0,
 }: {
   profile: Profile | null;
   unseenProjects?: number;
   unseenNotes?: number;
-  unseenTasks?: number;
 }) {
   const pathname = usePathname();
   const hosting = useWorkspace().workspace === "hosting";
@@ -65,7 +59,6 @@ export function MobileNav({
   const badgeByHref: Record<string, number> = {
     "/projects": unseenProjects,
     "/notes": unseenNotes,
-    "/my-tasks": unseenTasks,
   };
 
   const financeItem = isAdmin && !hosting ? MORE_NAV.find((item) => item.href === "/finance") : undefined;
@@ -103,7 +96,7 @@ export function MobileNav({
             </div>
             <div className="grid grid-cols-3 gap-3">
               {sheetItems.map(({ href, label, icon: Icon }) => {
-                const resolvedHref = isAdmin && href === "/my-tasks" ? "/admin/my-tasks" : href;
+                const resolvedHref = href;
                 return (
                 <Link
                   key={href}

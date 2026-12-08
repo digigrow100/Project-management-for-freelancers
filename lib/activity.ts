@@ -1,5 +1,5 @@
 import * as store from "./store";
-import type { ActivityEvent, Profile, Project, SeoReportMetrics, TeamPerformance } from "./types";
+import type { ActivityEvent, Project, SeoReportMetrics } from "./types";
 
 function dateKeyOf(iso: string): string {
   return iso.slice(0, 10);
@@ -56,7 +56,7 @@ export async function getSeoOverview(seoProjects: Project[], dateKey: string): P
 
 /**
  * Builds the dashboard's "Today Activity" feed by reading existing tables
- * (tasks, keywords, backlinks, content, technical issues) and computing
+ * (keywords, backlinks, content, technical issues) and computing
  * events at read time — nothing here is persisted. Each event carries
  * `eventType`/`source` metadata so a future AI layer (Phase 6) can consume
  * these objects directly without a schema change.
@@ -64,24 +64,6 @@ export async function getSeoOverview(seoProjects: Project[], dateKey: string): P
 export async function getDashboardActivity(projects: Project[], dateKey: string): Promise<ActivityEvent[]> {
   const events: ActivityEvent[] = [];
   const projectById = new Map(projects.map((p) => [p.id, p]));
-
-  const completedTasks = await store.getCompletedTasks();
-  for (const task of completedTasks) {
-    if (!task.completedAt || dateKeyOf(task.completedAt) !== dateKey) continue;
-    const project = projectById.get(task.projectId);
-    if (!project) continue;
-    events.push({
-      id: `task-${task.id}`,
-      eventType: "task_completed",
-      source: "tasks",
-      at: task.completedAt,
-      projectId: project.id,
-      projectName: project.name,
-      personName: task.assignedToName,
-      title: task.title,
-      detail: "Completed",
-    });
-  }
 
   const seoProjects = projects.filter((p) => p.type === "seo");
   await Promise.all(
@@ -173,37 +155,4 @@ export async function getDashboardActivity(projects: Project[], dateKey: string)
   );
 
   return events.sort((a, b) => (a.at < b.at ? 1 : -1));
-}
-
-/**
- * Per-member completed-task rollup ("who completed what") for today and the
- * current ISO week, scoped to the given visible projects. Derived from the
- * same completed-tasks read `getDashboardActivity` uses — no new query.
- */
-export async function getTeamPerformance(projects: Project[], members: Profile[], dateKey: string): Promise<TeamPerformance[]> {
-  const projectById = new Map(projects.map((p) => [p.id, p]));
-  const [weekStart, weekEnd] = currentWeekBounds(dateKey);
-
-  const completedTasks = (await store.getCompletedTasks()).filter((t) => projectById.has(t.projectId));
-
-  return members
-    .map((member) => {
-      const memberTasks = completedTasks.filter((t) => t.assignedTo === member.id && t.completedAt);
-      const todayTasks = memberTasks.filter((t) => dateKeyOf(t.completedAt!) === dateKey);
-      const weekTasks = memberTasks.filter((t) => {
-        const key = dateKeyOf(t.completedAt!);
-        return key >= weekStart && key < weekEnd;
-      });
-      const projectNamesToday = Array.from(
-        new Set(todayTasks.map((t) => projectById.get(t.projectId)?.name).filter((n): n is string => Boolean(n))),
-      );
-      return {
-        memberId: member.id,
-        memberName: member.name || member.email,
-        completedToday: todayTasks.length,
-        completedThisWeek: weekTasks.length,
-        projectNamesToday,
-      };
-    })
-    .filter((tp) => tp.completedToday > 0 || tp.completedThisWeek > 0);
 }

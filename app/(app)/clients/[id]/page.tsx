@@ -3,7 +3,6 @@ import { getCurrentProfile } from "@/lib/auth";
 import {
   getClient,
   getClientBalance,
-  getProjectProgressMap,
   getProjectsForClient,
   listClientServices,
   listInvoicesForClient,
@@ -24,9 +23,8 @@ export default async function ClientDetailPage({ params: routeParams }: { params
 
   const canViewFinance = profile.role === "admin" || profile.canAccessFinance;
 
-  const [projects, progress, invoices, payments, clientServices, services, balance] = await Promise.all([
+  const [projects, invoices, payments, clientServices, services, balance] = await Promise.all([
     getProjectsForClient(client.id),
-    getProjectProgressMap(),
     canViewFinance ? listInvoicesForClient(client.id) : Promise.resolve([]),
     canViewFinance ? listPaymentsForClient(client.id) : Promise.resolve([]),
     canViewFinance ? listClientServices(client.id) : Promise.resolve([]),
@@ -38,7 +36,6 @@ export default async function ClientDetailPage({ params: routeParams }: { params
     <ClientDetailPanel
       client={client}
       projects={projects}
-      progress={progress}
       canViewFinance={canViewFinance}
       balance={balance}
       invoices={invoices}

@@ -24,35 +24,6 @@ create table if not exists projects (
   updated_at timestamptz not null default now()
 );
 
-create table if not exists stages (
-  id uuid primary key default gen_random_uuid(),
-  project_id uuid not null references projects (id) on delete cascade,
-  name text not null,
-  order_index integer not null default 0
-);
-
-create table if not exists tasks (
-  id uuid primary key default gen_random_uuid(),
-  project_id uuid not null references projects (id) on delete cascade,
-  stage_id uuid references stages (id) on delete set null,
-  title text not null,
-  notes text not null default '',
-  status text not null default 'todo' check (status in ('todo', 'in_progress', 'done')),
-  priority text not null default 'medium' check (priority in ('low', 'medium', 'high')),
-  due_date date,
-  scheduled_for date,
-  checklist jsonb not null default '[]'::jsonb,
-  files jsonb not null default '[]'::jsonb,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  completed_at timestamptz,
-  order_index integer not null default 0
-);
-
-create index if not exists stages_project_id_idx on stages (project_id);
-create index if not exists tasks_project_id_idx on tasks (project_id);
-create index if not exists tasks_stage_id_idx on tasks (stage_id);
-
 -- Single-row table holding your own business branding (company name + logo) that
 -- appears on generated reports. The boolean primary key + check constraint is a
 -- standard Postgres trick to guarantee at most one row can ever exist.
@@ -125,20 +96,11 @@ insert into storage.buckets (id, name, public)
 values ('logos', 'logos', true)
 on conflict (id) do nothing;
 
--- Storage bucket for files attached to individual tasks (any file type). Public
--- for the same reason as the logos bucket (so downloads work directly by URL),
--- and only ever written to via the service role key.
-insert into storage.buckets (id, name, public)
-values ('task-files', 'task-files', true)
-on conflict (id) do nothing;
-
 -- Row Level Security, intentionally with no policies: the app only ever talks to
 -- Supabase from server-side code using the service role key, which bypasses RLS.
 -- Enabling RLS here means the anon/public API key (if it ever leaked) grants zero
 -- access to this data.
 alter table projects enable row level security;
-alter table stages enable row level security;
-alter table tasks enable row level security;
 alter table business_profile enable row level security;
 alter table profiles enable row level security;
 alter table project_assignments enable row level security;

@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { CalendarRange } from "lucide-react";
 import type { Project } from "@/lib/types";
-import { ProgressBar } from "./ProgressBar";
 import { PROJECT_THEME, formatTimeframe } from "@/lib/projectTheme";
 import { cn, formatMoney } from "@/lib/utils";
 
@@ -13,11 +12,9 @@ export interface ProjectPaymentSummary {
 
 export function ProjectCardClient({
   project,
-  progress,
   payments,
 }: {
   project: Project;
-  progress: { done: number; total: number; openCount: number };
   payments?: ProjectPaymentSummary[];
 }) {
   const theme = PROJECT_THEME[project.type];
@@ -52,10 +49,8 @@ export function ProjectCardClient({
         <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium", theme.iconBg, theme.iconText)}>
           {theme.label}
         </span>
-        <span className="text-[11px] text-neutral-500">{progress.openCount} open</span>
       </div>
 
-      <ProgressBar done={progress.done} total={progress.total} color={theme.accent} className="mt-4" />
 
       {payments && payments.length > 0 && (
         <div className="mt-3 flex flex-col gap-1.5 border-t border-base-700/50 pt-3">

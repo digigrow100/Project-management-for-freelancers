@@ -1,8 +1,6 @@
 import "server-only";
 
 const locations = {
-  "task-files": { prefix: "tasks", table: "freelance_hq_tasks" },
-  "task-images": { prefix: "tasks", table: "freelance_hq_tasks" },
   "project-attachments": { prefix: "projects", table: "freelance_hq_project_attachments" },
   "backlink-files": { prefix: "backlinks", table: "freelance_hq_backlink_entries" },
 } as const;

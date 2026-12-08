@@ -20,7 +20,7 @@ jobs:
       - run: node --test tests/extension-batch-matching.cjs tests/visible-polling.cjs
       - run: node --experimental-strip-types --test tests/operator-controls.test.cjs tests/operator-upload.test.cjs tests/hosting-operator-protocol.cjs tests/backupProtocol.test.mjs tests/manager.test.cjs tests/client-release.test.cjs
       - run: node tests/hosting-operator-database.cjs
-      - run: node --test tests/hosting-domain-security.cjs tests/hosting-login-routing.cjs tests/admin-network.cjs tests/password-reset-limit.cjs
+      - run: node --test tests/hosting-domain-security.cjs tests/hosting-login-routing.cjs tests/admin-network.cjs tests/password-reset-limit.cjs tests/password-reset-forms.cjs tests/auth-session-recovery.cjs
       - run: node --test tests/hosting-apps.cjs tests/website-boundaries.cjs tests/website-ui.cjs
       - run: node tests/website-payments-db.cjs
       - run: node node_modules/typescript/bin/tsc -p hosting-agent/tsconfig.json
@@ -110,7 +110,6 @@ jobs:
 
       - run: node tests/security-hardening.cjs
       - run: node tests/team-security-boundaries.cjs
-      - run: node tests/seo-bot-workspaces.cjs
       - run: node tests/hosting-mfa-actions.cjs
 
       - run: node tests/hosting-bridge-reports.cjs

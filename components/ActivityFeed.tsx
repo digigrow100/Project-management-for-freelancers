@@ -3,7 +3,6 @@ import { CheckCircle2, TrendingDown, TrendingUp, Link2, FileEdit, Wrench } from 
 import type { ActivityEvent, ActivityEventType } from "@/lib/types";
 
 const EVENT_ICON: Record<ActivityEventType, typeof CheckCircle2> = {
-  task_completed: CheckCircle2,
   keyword_rank_improved: TrendingUp,
   keyword_rank_dropped: TrendingDown,
   backlink_created: Link2,
@@ -12,7 +11,6 @@ const EVENT_ICON: Record<ActivityEventType, typeof CheckCircle2> = {
 };
 
 const EVENT_VERB: Record<ActivityEventType, string> = {
-  task_completed: "completed",
   keyword_rank_improved: "rank improved",
   keyword_rank_dropped: "rank dropped",
   backlink_created: "created",
@@ -21,7 +19,6 @@ const EVENT_VERB: Record<ActivityEventType, string> = {
 };
 
 const EVENT_TONE: Record<ActivityEventType, string> = {
-  task_completed: "text-accent-400",
   keyword_rank_improved: "text-accent-400",
   keyword_rank_dropped: "text-rose-400",
   backlink_created: "text-sky-400",

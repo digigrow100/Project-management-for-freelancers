@@ -58,4 +58,3 @@
 .hms-deploy{padding:12px 0;border-bottom:1px solid #eef2f7}
 .hms-deploy pre,.hms-panel pre{white-space:pre-wrap;overflow:auto;max-height:320px;padding:12px;border-radius:12px;background:#0d1e38;color:#e6eefb;font-size:12px}
 @media(max-width:900px){.hms-stat-grid,.hms-card-grid,.hms-split,.hms-frameworks,.hms-dns p{grid-template-columns:1fr}.hms-dash h1{font-size:26px}.hms-dash-head{align-items:flex-start;flex-direction:column}}
-

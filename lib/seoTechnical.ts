@@ -1,4 +1,4 @@
-// Presentation grouping only: preserve the existing database IDs, owners and task links.
+// Presentation grouping only: preserve existing SEO workflow identity and ownership.
 export const TECHNICAL_PAGE_KEYS = [
   "page_link", "image_optimization", "internal_linking", "pagespeed_90",
   "canonical_url", "google_indexing", "schema_markup", "mobile_friendly", "technical_check",

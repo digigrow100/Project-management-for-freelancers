@@ -1,16 +1,6 @@
 export type ProjectType = "seo" | "web_dev" | "web_app" | "digital_marketing" | "other";
 
-export type TaskStatus = "todo" | "in_progress" | "done";
-
-export type TaskPriority = "low" | "medium" | "high";
-
 export type DomainStatus = "purchased" | "pending" | "not_required";
-
-export interface Stage {
-  id: string;
-  name: string;
-  order: number;
-}
 
 export interface ChecklistItem {
   id: string;
@@ -18,158 +8,12 @@ export interface ChecklistItem {
   done: boolean;
 }
 
-export interface TaskFile {
+export interface StoredAttachment {
   url: string;
   name: string;
   type: string;
   size: number;
 }
-
-export interface Task {
-  id: string;
-  projectId: string;
-  stageId: string | null;
-  title: string;
-  notes: string;
-  status: TaskStatus;
-  priority: TaskPriority;
-  dueDate: string | null;
-  scheduledFor: string | null;
-  checklist: ChecklistItem[];
-  files: TaskFile[];
-  createdAt: string;
-  updatedAt: string;
-  completedAt: string | null;
-  order: number;
-  /** The one person accountable for this task. Null until someone picks it up. */
-  assignedTo: string | null;
-  assignedToName: string | null;
-  /** Why this task matters — shown separately from `notes`, which stays the working log. */
-  why: string;
-  /** What "done" looks like for this task. Labeled "Done When" in the UI. */
-  expectedOutcome: string;
-  /** Which SEO module this task belongs to. Only set for tasks on `type: "seo"` projects — stages/stageId are used for every other project type. */
-  seoModule: SeoModule | null;
-  /** Optional link to the keyword, page, or content item this task serves. A task links to at most one of each. */
-  keywordId: string | null;
-  pageId: string | null;
-  contentItemId: string | null;
-  backlinkEntryId: string | null;
-  outreachProspectId: string | null;
-  /** Automatic SEO audit work surfaced only when the member has no normal open task. */
-  isFallback: boolean;
-  fallbackTemplateKey: string | null;
-  /** Hidden from the member queue while an admin request is unresolved. */
-  waitingForAdmin: boolean;
-}
-
-export type TaskSkipReason = "waiting_for_client" | "login_required" | "content_required" | "admin_action" | "other";
-
-export interface TaskFocusState {
-  taskId: string;
-  userId: string;
-  state: "active" | "paused";
-  startedAt: string | null;
-  pausedAt: string | null;
-  /** Legacy counter retained for older paused rows. New pause flow uses availableOn. */
-  resumeAfterCompletions: number;
-  /** Why a member temporarily moved past this task. Cleared when they resume it. */
-  skipReason: TaskSkipReason | null;
-  /** Pakistan-date when this paused task may re-enter the normal queue. Optional for legacy/manual focus objects. */
-  availableOn?: string | null;
-  /** When true, this task stays only in Pending until the member explicitly continues it. Optional for legacy/manual focus objects. */
-  keepPending?: boolean;
-  resumeAt?: string | null;
-  updatedAt: string;
-}
-
-
-export type AdminWorkItemSource = "personal" | "team_request" | "domain_expiry" | "invoice_reminder";
-export type AdminWorkItemStatus = "pending" | "done";
-export type AdminWorkResumeMode = "after_next_task" | null;
-
-export interface AdminWorkItem {
-  id: string;
-  ownerId: string;
-  source: AdminWorkItemSource;
-  title: string;
-  details: string;
-  priority: TaskPriority;
-  status: AdminWorkItemStatus;
-  dueDate: string | null;
-  projectId: string | null;
-  teamTaskId: string | null;
-  sentBy: string | null;
-  sentByName: string | null;
-  sentReason: string;
-  sentNote: string;
-  snoozedUntil: string | null;
-  resumeMode: AdminWorkResumeMode;
-  createdAt: string;
-  updatedAt: string;
-  completedAt: string | null;
-  externalKey: string | null;
-}
-
-export interface AdminWorkflowSettings {
-  ownerId: string;
-  snoozedUntil: string | null;
-  updatedAt: string;
-}
-
-export type TaskTimeStopReason =
-  | "paused"
-  | "skipped"
-  | "completed"
-  | "task_switched"
-  | "admin_action"
-  | "admin_completed"
-  | "auto_reconciled";
-
-export interface TaskTimeEntry {
-  id: string;
-  taskId: string;
-  projectId: string;
-  userId: string;
-  startedAt: string;
-  endedAt: string | null;
-  durationSeconds: number;
-  stopReason: TaskTimeStopReason | null;
-  stopDetail: string | null;
-  createdAt: string;
-}
-
-export interface AdminTimeTrackingEntry extends TaskTimeEntry {
-  taskTitle: string;
-  taskStatus: TaskStatus;
-  projectName: string;
-  userName: string;
-  completedAt: string | null;
-}
-
-export interface MemberPresence {
-  userId: string;
-  lastSeenAt: string;
-  lastActiveAt: string;
-}
-
-export interface TaskTimeSummary {
-  taskId: string;
-  projectId: string;
-  taskTitle: string;
-  taskStatus: TaskStatus;
-  userId: string;
-  userName: string;
-  projectName: string;
-  totalSeconds: number;
-  sessionCount: number;
-  isActive: boolean;
-  activeStartedAt: string | null;
-  lastActivityAt: string;
-  completedAt: string | null;
-}
-
-
 
 export type BrowserActivityType =
   | "active"
@@ -409,7 +253,6 @@ export interface Project {
   invoiceBankKey: InvoiceBankKey;
   createdAt: string;
   updatedAt: string;
-  stages: Stage[];
 }
 
 export type Role = "admin" | "member";
@@ -421,7 +264,7 @@ export interface Profile {
   email: string;
   name: string;
   role: Role;
-  /** Work specialty used for task routing. Separate from permission role. */
+  /** Work specialty used for project and SEO assignments. Separate from permission role. */
   jobRole: JobRole;
   /** Members (non-admins) can be individually granted access to the Renewals tab. Admins always have access. */
   canAccessRenewals: boolean;
@@ -465,7 +308,6 @@ export interface ProjectTemplate {
   type: ProjectType;
   label: string;
   description: string;
-  stages: string[];
 }
 
 export type KeywordStatus = "not_started" | "in_progress" | "ranking" | "achieved";
@@ -703,7 +545,7 @@ export interface BacklinkEntry {
   keywordId: string | null;
   indexed: boolean | null;
   listedOn: string | null;
-  files: TaskFile[];
+  files: StoredAttachment[];
   notes: string;
   links: BacklinkLink[];
   createdAt: string;
@@ -774,7 +616,7 @@ export interface BacklinkTemplateItem {
   order: number;
 }
 
-/** A file attached to a project as a whole (not tied to a single task). */
+/** A file attached to a project as a whole. */
 export interface ProjectAttachment {
   id: string;
   projectId: string;
@@ -894,14 +736,6 @@ export interface NoteFolder {
   updatedAt: string;
 }
 
-/** One rich-text note per task, shown in a "Notes" tab on the task detail modal. */
-export interface TaskNote {
-  taskId: string;
-  content: RichContent;
-  updatedAt: string;
-  updatedBy: string | null;
-}
-
 /**
  * "Web Application" project type: a Features -> Sub-features spec for
  * planning a custom build. A Feature is a functional area (e.g. a
@@ -997,7 +831,7 @@ export interface WebsitePublicConfig {
   offline: boolean;
 }
 
-/** Technical SEO module: a simple issue tracker. `fixTaskId` optionally links the task doing the fix. */
+/** Technical SEO module: a simple issue tracker. */
 export type TechnicalIssueStatus = "open" | "in_progress" | "fixed";
 
 export interface TechnicalIssue {
@@ -1010,7 +844,6 @@ export interface TechnicalIssue {
   assignedTo: string | null;
   assignedToName: string | null;
   status: TechnicalIssueStatus;
-  fixTaskId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1033,7 +866,7 @@ export interface ContentItem {
 
 /**
  * Reporting module: one record per client per month. Its content (keyword
- * movement, completed tasks, backlinks created) is computed at generate
+ * movement and backlinks created) is computed at generate
  * time from existing data, not stored here — `summary` is the one thing a
  * human writes.
  */
@@ -1045,38 +878,6 @@ export type ReportPeriodType = "daily" | "weekly" | "monthly";
  * for attachment to a client invoice. Nothing here is ever permanently
  * locked — `approved` is a flag, not a read-only state.
  */
-export type SeoTaskReportStatus = "done" | "in_progress" | "pending" | "not_applicable";
-
-export interface SeoTaskReportItem {
-  id: string;
-  source: "page_check" | "workflow" | "task";
-  group: string;
-  pageName: string | null;
-  title: string;
-  status: SeoTaskReportStatus;
-  assignedToName: string | null;
-  startedAt: string | null;
-  completedAt: string | null;
-  price: number | null;
-  currency: string | null;
-  notes: string;
-}
-
-export interface SeoTaskReportData {
-  projectId: string;
-  startDate: string;
-  endDate: string;
-  generatedAt: string;
-  totals: {
-    total: number;
-    done: number;
-    inProgress: number;
-    pending: number;
-    notApplicable: number;
-  };
-  items: SeoTaskReportItem[];
-}
-
 export interface SeoReport {
   id: string;
   projectId: string;
@@ -1202,19 +1003,18 @@ export interface ClientBalance {
 
 /**
  * Phase 5: dashboard/reporting activity, computed at read time from existing
- * tables (tasks, keywords, backlinks, content, technical issues) — never
+ * tables (keywords, backlinks, content, technical issues) — never
  * persisted. `eventType`/`source` are carried as plain metadata so Phase 6
  * (AI) can consume these objects directly without a schema change.
  */
 export type ActivityEventType =
-  | "task_completed"
   | "keyword_rank_improved"
   | "keyword_rank_dropped"
   | "backlink_created"
   | "content_published"
   | "technical_fixed";
 
-export type ActivitySource = "tasks" | "keywords" | "backlinks" | "content" | "technical_issues";
+export type ActivitySource = "keywords" | "backlinks" | "content" | "technical_issues";
 
 export interface ActivityEvent {
   id: string;
@@ -1228,19 +1028,10 @@ export interface ActivityEvent {
   detail: string;
 }
 
-/** Per-member completed-task rollup for the Team Activity dashboard section. */
-export interface TeamPerformance {
-  memberId: string;
-  memberName: string;
-  completedToday: number;
-  completedThisWeek: number;
-  projectNamesToday: string[];
-}
-
 /**
  * Computed SEO metrics for a report period — pulled from existing tables at
  * generate time, never persisted itself (same pattern as SeoReportDraft's
- * rankMovements/completedTaskTitles/backlinksCreated, which this extends).
+ * rankMovements and backlinksCreated, which this extends).
  */
 export interface SeoReportMetrics {
   keywordsTracked: number;
@@ -1289,7 +1080,7 @@ export interface AiMessage {
  * these as a preview card; only a human clicking Confirm triggers the real
  * Server Action (see app/api/ai/confirm). Reject/expire never touch app data.
  */
-export type AiActionType = "create_tasks" | "create_invoice" | "create_project" | "create_seo_report";
+export type AiActionType = "create_invoice" | "create_project" | "create_seo_report";
 export type AiPendingActionStatus = "pending" | "confirmed" | "rejected";
 
 export interface AiPendingAction {
